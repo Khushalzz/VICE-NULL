@@ -1,0 +1,8 @@
+# Windows launcher / player dependencies (stream_server.py local entrypoint + stream_client.py).
+# Versions below are the ones this copy was syntax- and import-checked with on Windows.
+modal==1.7.0
+PyAV==18.1.0
+PyQt6==6.11.0
+numpy==2.4.3
+Pillow==12.3.0
+sounddevice==0.5.5
