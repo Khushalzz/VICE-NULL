@@ -2,7 +2,7 @@
 
 These files are shareable reference material from the internal tree. The main
 setup in the repository root does not depend on anything here. Read
-`../RELEASE_BLOCKERS.md` first: several probes still contain placeholder
+`../docs/RELEASE_BLOCKERS.md` first: several probes still contain placeholder
 Modal image IDs (`im-REPLACE-WITH-YOUR-IMAGE-ID`), placeholder profile names
 (`your-modal-profile`), or volume and folder constants you must point at your
 own Modal account before running them.
