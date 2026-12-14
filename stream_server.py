@@ -611,7 +611,8 @@ def _pack_local_cache(local_dir: Path, tar_path: Path, label: str):
     env={"VI_CLOUD_PLAY_GPU": PLAY_GPU,
          "VI_CLOUD_LAVAPIPE": "1" if LAVAPIPE else "0",
          "VI_CLOUD_ENCODER": os.environ.get("VI_CLOUD_ENCODER", "nvenc"),
-         "VI_CLOUD_STALL_TRACE": os.environ.get("VI_CLOUD_STALL_TRACE", "0")},
+         "VI_CLOUD_STALL_TRACE": os.environ.get("VI_CLOUD_STALL_TRACE", "0"),
+         "VI_WINESERVER_TREE": os.environ.get("VI_WINESERVER_TREE", "0")},
     gpu=PLAY_GPU,
     cpu=PLAY_CPU,
     memory=PLAY_MEMORY,
@@ -901,8 +902,8 @@ def run_stream_server(
                                 send_xtest(f"P {x} {y} {width} {height}")
                             elif t == "mouse_relative":
                                 # Bound single-step deltas within 1920x1080 center margin so Xvfb edge never clips before SetCursorPos
-                                dx = max(-400, min(400, int(ev["dx"])))
-                                dy = max(-220, min(220, int(ev["dy"])))
+                                dx = max(-4000, min(4000, int(ev["dx"])))
+                                dy = max(-2500, min(2500, int(ev["dy"])))
                                 send_xtest(f"R {dx} {dy}")
                             elif t == "mouse_wheel":
                                 btn = 4 if int(ev.get("delta", 0)) > 0 else 5
@@ -974,6 +975,24 @@ def run_stream_server(
     threading.Thread(target=input_server_loop, daemon=True).start()
 
     app_env = wine_environment(str(RUNTIME))
+    # Wineserver selection: VI_WINESERVER_TREE=1 picks the rbtree-patched
+    # wineserver built into the image next to the stock one (see
+    # native/wineserver-view-tree.patch); unset/0 keeps the stock binary.
+    # Any wineserver already serving this prefix is stopped first, so a
+    # switch can never mix binaries with a live prefix. The WINESERVER
+    # env var is what Wine client libraries use to find the server.
+    if os.environ.get("VI_WINESERVER_TREE") == "1":
+        wineserver_bin = "/opt/wine/bin/wineserver-tree"
+        if not os.path.isfile(wineserver_bin):
+            raise RuntimeError("VI_WINESERVER_TREE=1 but wineserver-tree is missing from the image")
+        app_env["WINESERVER"] = wineserver_bin
+    else:
+        wineserver_bin = "/opt/wine/bin/wineserver"
+    for _ws_bin in ("/opt/wine/bin/wineserver", "/opt/wine/bin/wineserver-tree"):
+        if os.path.exists(_ws_bin):
+            subprocess.run([_ws_bin, "-k"], env=app_env, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10)
+    print(f"WINESERVER_BIN {wineserver_bin}", flush=True)
     if LAVAPIPE:
         icd = Path("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
         if not icd.is_file():
@@ -1259,6 +1278,12 @@ def run_stream_server(
         app_env["__GL_SHADER_DISK_CACHE_PATH"] = str(host_cache)
         app_env["__GL_SHADER_DISK_CACHE_SIZE"] = "2147483648"
         app_env["VICTORY_WINDOWS_BUILD"] = "22621"
+        # Optional user-supplied Streamline DLLs in the image (see
+        # cloud_runtime.local_image): point Leonida at them unless the run
+        # already set dirs via --set/victory-set.
+        if os.path.isdir("/opt/vi-cloud/streamline"):
+            app_env.setdefault("LEONIDA_STREAMLINE_DIR", "/opt/vi-cloud/streamline")
+            app_env.setdefault("LEONIDA_DLSS_DIR", "/opt/vi-cloud/streamline")
         victory_cmd = [
             "/opt/wine/bin/wine",
             str(RUNTIME / "victory.exe"),
@@ -1350,7 +1375,10 @@ def run_stream_server(
         if os.path.exists("/tmp/ffmpeg_stream.log"):
             with open("/tmp/ffmpeg_stream.log") as f:
                 print("=== FFMPEG LOG ===\n" + f.read()[-2000:], flush=True)
-        subprocess.run(["/opt/wine/bin/wineserver", "-k"], env=app_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ws_bin in ("/opt/wine/bin/wineserver", "/opt/wine/bin/wineserver-tree"):
+            if os.path.exists(_ws_bin):
+                subprocess.run([_ws_bin, "-k"], env=app_env, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=10)
         if victory_out_f is not None:
             victory_out_f.close()
         if app_kind == "leonida":

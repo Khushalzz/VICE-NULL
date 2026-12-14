@@ -36,6 +36,28 @@ PY
 mkdir -p /opt/wine /opt/dxvk /opt/llvm-mingw /opt/vkd3d-proton-3.2
 curl -fsSL --retry 3 https://github.com/Kron4ek/Wine-Builds/releases/download/proton-11.0-3/wine-proton-11.0-3-amd64.tar.xz \
     | tar -xJ -C /opt/wine --strip-components=1
+# Patched wineserver built alongside the stock one: Wine commit 3217449b1f
+# "server: Store per-process memory views in an rbtree" backported to this
+# image's exact Wine revision (ValveSoftware/wine
+# 957ac7cfa4f533fe995b3cccdddf9646b25f16f0, the commit in the tarball's
+# version string). No protocol.def change, so the wire protocol is
+# identical to the stock binary; /opt/wine/bin/wineserver is untouched
+# and the tree binary is selected at launch by VI_WINESERVER_TREE=1.
+fetch_repo https://github.com/ValveSoftware/wine.git \
+    957ac7cfa4f533fe995b3cccdddf9646b25f16f0 /opt/wine-src
+git -C /opt/wine-src apply /opt/vi-cloud/native/wineserver-view-tree.patch
+(cd /opt/wine-src && ./autogen.sh >/dev/null)
+mkdir -p /opt/wine-src/build
+(cd /opt/wine-src/build && ../configure --disable-tests --enable-win64 \
+    --without-freetype --without-fontconfig --without-gstreamer \
+    --without-vulkan --without-opengl --without-sane --without-ldap \
+    --without-pulse --without-udev --without-usb --without-gphoto \
+    --without-cups --without-dbus --without-alsa --without-oss \
+    --without-wayland)
+make -C /opt/wine-src/build -j "$(nproc)" server/wineserver \
+    || make -C /opt/wine-src/build/server -j "$(nproc)" wineserver
+install -m 0755 /opt/wine-src/build/server/wineserver /opt/wine/bin/wineserver-tree
+test -x /opt/wine/bin/wineserver-tree
 curl -fsSL --retry 3 https://github.com/doitsujin/dxvk/releases/download/v3.2/dxvk-3.2.tar.gz \
     | tar -xz -C /opt/dxvk --strip-components=1
 curl -fsSL --retry 3 https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/llvm-mingw-20260908-ucrt-ubuntu-22.04-x86_64.tar.xz \
@@ -57,5 +79,7 @@ xvfb=$!
 trap 'kill "$xvfb" 2>/dev/null || true' EXIT
 sleep 1
 export DISPLAY=:98 WINEPREFIX=/opt/wineprefix WINEDEBUG=-all WINEDLLOVERRIDES='mscoree,mshtml='
-timeout 55 /opt/wine/bin/wine wineboot --init
-timeout 15 /opt/wine/bin/wineserver -w || /opt/wine/bin/wineserver -k
+# Best-effort: wineboot --init can hang for minutes in the builder;
+# the prefix is created automatically on first launch if missing.
+timeout 300 /opt/wine/bin/wine wineboot --init || true
+timeout 30 /opt/wine/bin/wineserver -w || /opt/wine/bin/wineserver -k || true

@@ -56,6 +56,7 @@ def base_image():
             modal.Image.from_registry("nvidia/cuda:12.4.1-base-ubuntu22.04", add_python="3.11")
             .apt_install(
                 "build-essential", "cmake", "ninja-build", "pkg-config", "git", "curl",
+                "autoconf", "bison", "flex", "perl", "gettext",
                 "ca-certificates", "xz-utils", "zstd", "gcc-mingw-w64-x86-64", "glslang-tools",
                 "libdrm-dev", "libxcb1-dev", "libxcb-shm0-dev", "libxcb-sync-dev", "libxcb-dri3-dev",
                 "libxcb-present-dev", "libxcb-randr0-dev", "libx11-dev", "libx11-xcb-dev",
@@ -65,6 +66,7 @@ def base_image():
             )
             .add_local_file(ROOT / "native/patch_wsi.py", "/opt/vi-cloud/native/patch_wsi.py", copy=True)
             .add_local_file(ROOT / "native/build_modal_runtime.sh", "/tmp/build_modal_runtime.sh", copy=True)
+            .add_local_file(ROOT / "native/wineserver-view-tree.patch", "/opt/vi-cloud/native/wineserver-view-tree.patch", copy=True)
             .run_commands("bash /tmp/build_modal_runtime.sh")
         )
     return modal.Image.from_id(MANIFEST["baseline_image"])
@@ -77,11 +79,14 @@ def local_image():
                 .apt_install("software-properties-common", "vulkan-tools")
                 .run_commands("add-apt-repository -y ppa:kisak/turtle",
                               "apt-get install -y mesa-vulkan-drivers=25.0.7~kisak4~j"))
-    runtime = (
-        base
-        .apt_install("pulseaudio", "pulseaudio-utils", "libxtst-dev")
-        .add_local_dir(ROOT / "native", "/opt/vi-cloud/native", copy=True)
-        .run_commands(
+    runtime = base.apt_install("pulseaudio", "pulseaudio-utils", "libxtst-dev")
+    # Optional user-supplied NVIDIA Streamline DLLs (DLSS Frame Generation):
+    # if a `streamline/` folder with the SDK's sl.*.dll and nvngx_dlssg.dll
+    # sits next to this file, copy it into the image. NVIDIA's licence makes
+    # these own-use only; they are never part of this repository.
+    if (ROOT / "streamline").is_dir():
+        runtime = runtime.add_local_dir(ROOT / "streamline", "/opt/vi-cloud/streamline", copy=True)
+    runtime = runtime.add_local_dir(ROOT / "native", "/opt/vi-cloud/native", copy=True).run_commands(
             "python /opt/vi-cloud/native/patch_wsi_capture_size.py && "
             "touch /opt/vulkan-wsi-layer/wsi/x11/shm_presenter.cpp && "
             "cmake --build /opt/vulkan-wsi-layer/build -j 4 && "
@@ -97,7 +102,6 @@ def local_image():
             "'HKCU\\Software\\Wine\\Drivers' /v Audio /d pulse /f || true; "
             "WINEPREFIX=/opt/wineprefix /opt/wine/bin/wineserver -w || true",
         )
-    )
     if os.environ.get("VI_CLOUD_STALL_TRACE") == "1":
         runtime = runtime.add_local_file(
             ROOT / "patch_wsi_stall_trace.py", "/tmp/patch_wsi_stall_trace.py", copy=True

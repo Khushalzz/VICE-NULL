@@ -29,3 +29,6 @@ game_scarlett_master.exe
 .env
 runtime_manifest.local.json
 scripts/artifacts/
+
+# User-supplied NVIDIA Streamline SDK DLLs (own-use only, never commit)
+streamline/

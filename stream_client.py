@@ -126,6 +126,10 @@ class ControlClient:
             conn = None
             try:
                 conn = connect_tls(self.host, self.port, self.token, timeout=5.0)
+                try:
+                    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except OSError:
+                    pass
                 conn.setblocking(False)
                 self.connected.set()
                 if not first:
@@ -148,7 +152,7 @@ class ControlClient:
                         while self.send_q and len(tx_buf) < 1024:
                             tx_buf.extend((json.dumps(self.send_q.popleft()) + "\n").encode("utf-8"))
 
-                    rlist, wlist, _ = select.select([conn], [conn] if tx_buf else [], [], 0.005)
+                    rlist, wlist, _ = select.select([conn], [conn] if tx_buf else [], [], 0.001)
                     if conn in wlist and tx_buf:
                         try:
                             sent = conn.send(tx_buf)
@@ -560,7 +564,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
                                             self.owner._dy_acc += dy
                                             now = time.monotonic()
                                             # Match Mandy's 8 ms GameInput poll cadence to avoid flooding control queue
-                                            if now - self.owner._last_rel_send >= 0.008:
+                                            if now - self.owner._last_rel_send >= 0.002:
                                                 control.send(
                                                     {
                                                         "type": "mouse_relative",

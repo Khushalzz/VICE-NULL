@@ -47,3 +47,11 @@ modes, the DXC/D3DCompiler files, and the pinned probe/test executables are
 user-supplied (see `RELEASE_BLOCKERS.md`). If you choose to bundle any of
 them into an image or release, verify redistribution rights first and add
 the required notices here.
+
+## Wine wineserver patch (native/wineserver-view-tree.patch)
+
+Backport of upstream Wine commit 3217449b1f (`server: Store per-process` / `memory views in an rbtree`, Wine 11.23) onto ValveSoftware/wine 957ac7cfa4f. Wine is under the LGPL; the patch is included so the image build can compile a patched wineserver next to the stock one. See native/build_modal_runtime.sh.
+
+## NVIDIA Streamline / DLSS (not included)
+
+DLSS Frame Generation needs NVIDIA Streamline SDK DLLs (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) plus nvngx_dlssg.dll. These are NVIDIA proprietary binaries under NVIDIA licence (own use only): they are NEVER part of this repository. To enable DLSS-G on RTX 40-series and newer, obtain the Streamline SDK from NVIDIA yourself, place the DLLs in a streamline/ folder next to cloud_runtime.py, and the image build copies them in (see cloud_runtime.local_image). Without the folder, runs simply present without DLSS-G.

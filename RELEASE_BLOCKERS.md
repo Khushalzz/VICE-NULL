@@ -105,3 +105,8 @@ against it as-is.
   especially anything you bake into an image that you then share.
 - Publish sanitized validation evidence if you claim the internal results:
   metrics JSON redactions are fine, raw logs and captures usually are not.
+
+## 8. Optional DLSS Frame Generation
+
+- DLSS-G works only with user-supplied Streamline SDK DLLs in a local streamline/ folder (not redistributable, never committed). Without them the VI_WINESERVER_TREE switch and FSR frame generation still work; DLSS-G reports it did not start and presents normally.
+- DLSS-G requires an RTX 40-series or newer GPU (optical-flow accelerator). Ampere cards (including RTX A6000) cannot run it.
