@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-labelledby="t d">
+<title id="t">VICE//NULL</title><desc id="d">Virtualized Interactive Cloud Execution — Beyond native execution boundaries.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#100c25"/><stop offset="1" stop-color="#25102f"/></linearGradient><linearGradient id="neon"><stop stop-color="#ff8acb"/><stop offset=".55" stop-color="#ba9cff"/><stop offset="1" stop-color="#6df5f0"/></linearGradient></defs>
+<rect width="1200" height="280" rx="18" fill="url(#bg)"/>
+<path d="M0 225H1200M0 241H1200M0 257H1200M0 273H1200" stroke="#d473ca" opacity=".18"/>
+<path d="M0 225L475 280M200 225L525 280M400 225L575 280M600 225V280M800 225L625 280M1000 225L675 280M1200 225L725 280" stroke="#a78bfa" opacity=".18"/>
+<rect x="22" y="22" width="1156" height="236" rx="10" fill="none" stroke="url(#neon)" opacity=".55"/>
+<text x="600" y="115" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="84" font-weight="800" letter-spacing="8" fill="url(#neon)">VICE//NULL</text>
+<text x="600" y="163" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="23" letter-spacing="2" fill="#f5e7ff">VIRTUALIZED INTERACTIVE CLOUD EXECUTION</text>
+<text x="600" y="199" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#9cece9">Beyond native execution boundaries.</text>
+</svg>

@@ -4,6 +4,15 @@
 
 *Beyond native execution boundaries.*
 
+![VICE//NULL project banner](docs/branding/vice-null.svg)
+
+## Project mission
+
+VICE//NULL began with one question: **can unconventional execution be made possible?** It combines GTA VI compatibility research, cloud gaming infrastructure and low-level runtime engineering. Stable 30 real rendered FPS is a milestone, not the endpoint. The project will continue exploring execution, synchronization, graphics translation and performance boundaries.
+
+**Research preview:** gameplay remains below the 30 FPS target; native VKX menu/loading results are not gameplay results. Measurements below are historical project-reported observations pending publication of their sanitized supporting logs. Public release is planned after a documentation, security and redistribution audit, not contingent on reaching 30 FPS.
+
+
 Cloud gaming stack, Wine/gVisor compatibility shims, and dual-runtime launcher
 for streaming **Grand Theft Auto VI (Xbox Series S/X)** and Direct3D 12 /
 Vulkan workloads on **Modal GPU containers** to a low-latency Windows player
@@ -28,6 +37,7 @@ integration — **no game executables, archives, keys, or proprietary DLLs**.
 - [Modes & Runtimes](#modes--runtimes)
 - [Configuration & Toggle Reference](#configuration--toggle-reference)
 - [Troubleshooting & Repository Layout](#troubleshooting--repository-layout)
+- [Research history and contributions](#research-history-and-contributions)
 - [License & Legal](#license--legal)
 
 ---
@@ -312,6 +322,16 @@ See [config/vi-cloud.env.example](config/vi-cloud.env.example) for a template.
 - **Audio or input issues:** Confirm `INPUT_DAEMON_READY` in host output; press `F8` (or Right `Alt`) to capture raw mouse; `Esc` / unfocus sends `release_all`.
 
 ---
+
+## Research history and contributions
+
+**Project creator & AI-assisted developer:** [Khushalzz](https://github.com/Khushalzz).
+
+This project was developed with substantial AI assistance. ChatGPT, Antigravity, Muse Ember, Codex and a ChatGPT dot have been involved in discussions, implementation workflows, debugging, analysis or documentation. The [AI contribution record](docs/AI_CONTRIBUTIONS.md) identifies reported roles and separates confirmed repository work from attribution still awaiting evidence.
+
+The project intends to publish its complete sanitized research history, including unsuccessful experiments. See the [development journal](research/DEVELOPMENT_JOURNAL.md), [negative results and case studies](research/NEGATIVE_RESULTS.md) and [technical record](research/TECHNICAL_REPORT.md).
+
+External contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for scope, evidence requirements and disclosure guidelines.
 
 ## License & Legal
 
