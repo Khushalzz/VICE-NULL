@@ -75,49 +75,6 @@ KEY = re.compile(
     r"apostrophe|grave|Caps_Lock|Insert|Delete|Home|End|Page_Up|Page_Down)\Z"
 )
 
-TIAMAT_ARCHIVE = "tiamat-0.4.2-x86_64-pc-windows-msvc.zip"
-TIAMAT_SHA256 = "0022d7ce3bef00fb1dab2bf54cbd7244104baa6d540091de572a44ebf45e8413"
-TIAMAT_URL = "https://github.com/IridesiumResearch/Tiamat-Voxel-Game/releases/download/v0.4.2/" + TIAMAT_ARCHIVE
-
-
-def stage_tiamat():
-    archive = RUNTIME / TIAMAT_ARCHIVE
-    subprocess.run(["curl", "-fsSL", "--retry", "2", "--max-time", "75", "-o", str(archive), TIAMAT_URL], check=True)
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != TIAMAT_SHA256:
-        raise RuntimeError("Tiamat release checksum mismatch")
-    with zipfile.ZipFile(archive) as bundle:
-        bundle.extractall(RUNTIME)
-    work = RUNTIME / archive.stem / "current"
-    (work / "client.toml").write_text("menu = false\nview_distance = 4\nvertical_view_distance = 5\nvsync = true\n")
-    for name in ("d3d12.dll", "d3d12core.dll", "dxgi.dll", "dxil.dll", "dxcompiler.dll"):
-        shutil.copy2(RUNTIME / name, work / name)
-    return work
-
-
-def stage_newguy(package_url, expected_hash):
-    from urllib.parse import urlparse
-
-    host = urlparse(package_url)
-    if host.scheme != "https" or not host.hostname or not host.hostname.endswith(".r2.cloudflarestorage.com"):
-        raise ValueError("Expected the itch.io release download URL")
-    archive = RUNTIME / "newguy.zip"
-    status = subprocess.run(["curl", "-fsSL", "--retry", "2", "--max-time", "180", "-o", str(archive), package_url])
-    if status.returncode:
-        raise RuntimeError(f"Official New Guy download failed with curl exit {status.returncode}")
-    with archive.open("rb") as source:
-        if hashlib.file_digest(source, "sha256").hexdigest() != expected_hash:
-            raise RuntimeError("New Guy download disagrees with the local official package hash")
-    with zipfile.ZipFile(archive) as bundle:
-        bundle.extractall(RUNTIME / "newguy")
-    candidates = list((RUNTIME / "newguy").rglob("MiniJam223-Win64-Shipping.exe"))
-    if len(candidates) != 1:
-        raise RuntimeError("The official game package did not contain the expected shipping executable")
-    executable = candidates[0]
-    for name in ("d3d12.dll", "d3d12core.dll", "dxgi.dll"):
-        shutil.copy2(RUNTIME / name, executable.parent / name)
-    print("GAME_PACKAGE sha256=" + expected_hash, flush=True)
-    return executable
-
 
 def game_executable(relative: str) -> Path:
     rel = Path(relative)
@@ -164,10 +121,6 @@ def validation_window(xenv, app_kind):
         found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", name], env=xenv, capture_output=True, text=True)
         if not found.stdout.strip():
             found = subprocess.run(["xdotool", "search", "--onlyvisible", "--classname", "."], env=xenv, capture_output=True, text=True)
-    elif app_kind.startswith("tiamat"):
-        found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Tiamat$"], env=xenv, capture_output=True, text=True)
-    elif app_kind == "newguy":
-        found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "MiniJam223|New Guy"], env=xenv, capture_output=True, text=True)
     else:
         found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "VI-Cloud"], env=xenv, capture_output=True, text=True)
     windows = []
@@ -623,7 +576,7 @@ def _pack_local_cache(local_dir: Path, tar_path: Path, label: str):
 
 
 @app.function(
-    image=image.add_local_python_source("stream_protocol", "tiamat_loopback"),
+    image=image.add_local_python_source("stream_protocol"),
     env={"VI_CLOUD_PLAY_GPU": PLAY_GPU, "VI_CLOUD_VKX": "1" if VKX_MODE else "0",
          "VI_VKX_DESCRIPTOR_GUARD": os.environ.get("VI_VKX_DESCRIPTOR_GUARD", "0"),
          "VI_CLOUD_LAVAPIPE": "1" if LAVAPIPE else "0",
@@ -647,8 +600,6 @@ def run_stream_server(
     fps=30,
     bitrate_kbps=4000,
     transport="tcp-framed",
-    package_url="",
-    package_hash="",
     game_path="GTA6.Xbox.v1.0.2.1-CYBERLEEK/game_scarlett_master.exe",
     victory_extra_args=None,
     live_metrics=False,
@@ -660,9 +611,7 @@ def run_stream_server(
         RUNTIME.mkdir(parents=True, exist_ok=True)
     else:
         prepare_runtime(str(RUNTIME))
-    validation = app_kind in ("tiamat", "tiamat-loopback", "newguy", "victory", "leonida", "larp", "nativ64")
-    work = stage_tiamat() if app_kind.startswith("tiamat") else RUNTIME
-    newguy = stage_newguy(package_url, package_hash) if app_kind == "newguy" else None
+    validation = app_kind in ("victory", "leonida", "larp", "nativ64")
     runtime = {"engine": "vkx", "base": BASE, "gpu": PLAY_GPU, "fps_target": fps} if VKX_MODE else fingerprint(RUNTIME)
     print("RUNTIME=" + json.dumps(runtime, sort_keys=True), flush=True)
     print(f"MODAL_REGION {os.environ.get('MODAL_REGION', 'unknown')}", flush=True)
@@ -683,7 +632,7 @@ def run_stream_server(
 
     display_size = (
         f"{width}x{height}x24"
-        if app_kind in ("d3d12", "imgui", "vkcube")
+        if app_kind in ("d3d12", "vkcube")
         else f"{max(width, 1360)}x{max(height, 800)}x24"
     )
     xvfb = subprocess.Popen(["Xvfb", ":99", "-screen", "0", display_size, "-nolisten", "tcp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -960,19 +909,6 @@ def run_stream_server(
                                 if t == "capture_mouse":
                                     # Wine/Mandy gameinput waits for a left click inside the client rect before enabling mouse look/triggers
                                     send_xtest(f"P {width // 2} {height // 2} {width} {height}\nB 1 1\nB 0 1")
-                            elif validation and t == "resize_game":
-                                w, h = int(ev["width"]), int(ev["height"])
-                                if (w, h) in ((960, 540), (800, 450)) and (window := validation_window(xenv, app_kind)):
-                                    subprocess.run(["xdotool", "windowsize", "--sync", window[0], str(w), str(h)], env=xenv, timeout=3)
-                            elif validation and t == "game_click":
-                                if window := validation_window(xenv, app_kind):
-                                    ident, gw, gh = window
-                                    x, y = (max(0, min(1000, int(ev[axis]))) for axis in ("x", "y"))
-                                    subprocess.run(
-                                        ["xdotool", "windowactivate", "--sync", ident, "mousemove", "--window", ident,
-                                         str(x * (gw - 1) // 1000), str(y * (gh - 1) // 1000), "click", "1"],
-                                        env=xenv, timeout=3,
-                                    )
                     except (socket.timeout, subprocess.TimeoutExpired):
                         continue
                     except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
@@ -1346,32 +1282,10 @@ def run_stream_server(
             stdout=victory_out_f,
             stderr=subprocess.STDOUT,
         )
-    elif newguy:
-        stage = RUNTIME / "wsi-stage"
-        stage.mkdir(exist_ok=True)
-        app_env["WSI_DUMP_DIR"] = str(stage)
-        app_proc = subprocess.Popen(
-            ["/opt/wine/bin/wine", str(newguy), "-dx12", "-windowed",
-             f"-ResX={width}", f"-ResY={height}", "-nosplash", f"-ExecCmds=t.MaxFPS {fps}"],
-            env=app_env, cwd=newguy.parent,
-        )
-    elif validation:
-        stage = RUNTIME / "wsi-stage"
-        stage.mkdir(exist_ok=True)
-        app_env.update(
-            TIAMAT_LAUNCHED="1",
-            TIAMAT_TRACE_FRAMES=r"Z:\tmp\vi_cloud_v2\tiamat-frames.csv",
-            TIAMAT_TRACE_PHYSICS=r"Z:\tmp\vi_cloud_v2\tiamat-physics.csv",
-            WSI_DUMP_DIR=str(stage),
-        )
-        app_env["WINEDLLOVERRIDES"] += ";vulkan-1="
-        executable = work / "client.exe"
-        app_proc = subprocess.Popen(["/opt/wine/bin/wine", str(executable)], env=app_env, cwd=work)
     elif app_kind == "vkcube":
         app_proc = subprocess.Popen(["vkcube", "--width", str(width), "--height", str(height)], env=app_env)
     else:
-        executable = "imgui_dx12.exe" if app_kind == "imgui" else "d3d12_interactive.exe"
-        app_proc = subprocess.Popen(["/opt/wine/bin/wine", str(RUNTIME / executable)], env=app_env, cwd=RUNTIME)
+        app_proc = subprocess.Popen(["/opt/wine/bin/wine", str(RUNTIME / "d3d12_interactive.exe")], env=app_env, cwd=RUNTIME)
 
     try:
         with modal.forward(9100) as v_tun, modal.forward(9101) as a_tun, modal.forward(9102) as i_tun:
@@ -1537,16 +1451,16 @@ def main(
         if not 1 <= duration <= 3300:
             raise ValueError("Native session duration must be 1 to 3300 seconds")
 
-    if app_kind not in ("d3d12", "imgui", "vkcube", "newguy", "tiamat", "victory", "leonida", "larp", "nativ64"):
+    if app_kind not in ("d3d12", "vkcube", "victory", "leonida", "larp", "nativ64"):
         raise ValueError("Unsupported app_kind")
-    if mode not in ("verify", "play", "game-check", "victory-check"):
+    if mode not in ("verify", "play", "victory-check"):
         raise ValueError("Unsupported mode")
     if record_play and (mode != "play" or app_kind not in ("victory", "leonida", "larp", "nativ64")):
         raise ValueError("--record-play requires --mode play and --app-kind victory, leonida, larp, or nativ64")
     if transport not in ("tcp-framed", "tcp-mpegts"):
         raise ValueError("Unsupported transport")
-    width = width or (1920 if app_kind == "leonida" else 1280 if app_kind == "newguy" else 960)
-    height = height or (1080 if app_kind == "leonida" else 720 if app_kind == "newguy" else 540)
+    width = width or (1920 if app_kind == "leonida" else 960)
+    height = height or (1080 if app_kind == "leonida" else 540)
     fps = fps or (60 if app_kind == "d3d12" else 30)
     if init_seconds > 0 and mode == "victory-check":
         duration = max(duration, init_seconds + play_seconds + 180)
@@ -1573,27 +1487,12 @@ def main(
                 victory_extra_args.extend(["--set", item])
 
     token = secrets.token_hex(32)
-    package_url = package_hash = ""
-    if app_kind == "newguy":
-        from urllib.request import Request, urlopen
-
-        local_zip = ASSET_PARENT / "artifacts/game-validation/NewGuy-DX12.zip"
-        with local_zip.open("rb") as archive:
-            package_hash = hashlib.file_digest(archive, "sha256").hexdigest()
-        request = Request(
-            "https://stevecherry.itch.io/new-guy/file/20384127",
-            data=b"",
-            headers={"Referer": "https://stevecherry.itch.io/new-guy", "X-Requested-With": "XMLHttpRequest"},
-        )
-        with urlopen(request, timeout=20) as response:
-            package_url = json.load(response)["url"]
-
     print(f"MODAL_REQUEST gpu={PLAY_GPU} cpu_physical={PLAY_CPU} memory_mib={PLAY_MEMORY}", flush=True)
 
     with modal.Queue.ephemeral() as endpoints:
         call = run_stream_server.spawn(
             app_kind, duration, token, endpoints, width, height, fps, bitrate_kbps, transport,
-            package_url, package_hash, game_path, victory_extra_args, PLAY_GPU != "T4",
+            game_path, victory_extra_args, PLAY_GPU != "T4",
         )
         print(f"MODAL_CALL {call.object_id}", flush=True)
         try:
@@ -1619,11 +1518,6 @@ def main(
                 print(f"Verification artifacts: {out_dir}", flush=True)
                 (out_dir / "runtime.json").write_text(json.dumps(runtime, indent=2), encoding="utf-8")
                 stream_client.run_verify(video, audio, control, token, out_dir, target_frames=frames, transport=transport)
-            elif mode == "game-check":
-                out_dir = Path(__file__).resolve().parent / "artifacts/game-check-v2"
-                out_dir.mkdir(parents=True, exist_ok=True)
-                (out_dir / "runtime.json").write_text(json.dumps(runtime, indent=2), encoding="utf-8")
-                stream_client.run_game_check(video, audio, control, token, out_dir, play_seconds=play_seconds, transport=transport)
             elif mode == "victory-check" or record_play:
                 prefix = app_kind if app_kind in ("leonida", "larp", "nativ64") else "victory"
                 category = f"{prefix}-play" if record_play else f"{prefix}-check"

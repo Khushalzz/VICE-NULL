@@ -27,7 +27,7 @@ RUNTIME_FILES = {
     Path(relative).name: relative for relative in (
         MANIFEST["victory_executable"], PROBE_DLL,
         *(f"artifacts/bin/{name}" for name in (
-            "victory_compat_probe.exe", "imgui_dx12.exe", "mesh_draw_probe.exe",
+            "victory_compat_probe.exe", "mesh_draw_probe.exe",
             "d3dcompiler_47.dll", "dxcompiler.dll", "dxil.dll", "dxc.exe",
         )),
     )

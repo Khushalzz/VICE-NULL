@@ -90,17 +90,14 @@ flowchart LR
 | --- | --- | --- |
 | `d3d12` | Built-in interactive D3D12 harness (source embedded in `stream_server.py`) | No — smoke test |
 | `vkcube` | `vkcube` from the baseline image | No |
-| `tiamat` | Tiamat, downloaded at run time from its pinned GitHub release | No (known issue, see experiments) |
-| `newguy` | New Guy (itch.io, UE5 DX12) | `NewGuy-DX12.zip` under your asset folder |
-| `imgui` | `imgui_dx12.exe` demo | Yes — binary not in this repo, see [blockers](docs/RELEASE_BLOCKERS.md) |
 | `victory` | Separate VIctory runtime | Yes — your build + your game exe in the volume |
 | `leonida` | Separate Leonida (Mandy) runtime | Yes — your build + your game exe in the volume |
 | `larp` | Separate Larp runtime | Yes — your build + your game exe in the volume |
 | `nativ64` | Linux-native `vkx` runtime via `Play-VKX.ps1` | Yes — your `nativ64` AppImage + game files in Modal volumes |
 
-`--mode` selects how a run behaves: `play` (interactive, opens the player),
-`verify` / `game-check` / `victory-check` (headless, saves frames and metrics
-under `artifacts/`, exits on its own).
+`--mode` selects how a run behaves: `play` (interactive, opens the player) or
+`verify` / `victory-check` (headless, saves frames and metrics under
+`artifacts/`, exits on its own).
 
 ## What you need
 
@@ -137,8 +134,6 @@ under `artifacts/`, exits on its own).
 
 | Mode | Files you must supply |
 | --- | --- |
-| `newguy` | `NewGuy-DX12.zip` under `<VI_CLOUD_ASSET_PARENT>/artifacts/game-validation/`. The launcher reads its hash locally and fetches the current download URL from itch.io. |
-| `imgui` | `artifacts/bin/imgui_dx12.exe` (no source in this repo) |
 | `victory` | A `victory.exe` build at `VIctory-NVIDIA/target/release/victory.exe` under `VI_CLOUD_ASSET_PARENT`, plus your game executable in the volume |
 | `leonida` | A `leonida.exe` build (`d3d12/target/play|diag|release/leonida.exe` in a `mandy-next` tree by default; `VI_CLOUD_MANDY_CHANNEL` selects `next`, `exp`, `perfexp`, `prev`), plus your game executable in the volume |
 | `larp` | A Larp binary folder (`larp-main-bin` by default; `VI_CLOUD_LARP_CHANNEL` selects it), plus your game executable in the volume |
@@ -277,8 +272,7 @@ modal run stream_server.py --app-kind leonida --mode play --fullscreen --game-pa
 
 `--mode victory-check` runs the same titles headlessly, saves frames and
 server metrics under `artifacts/` (git-ignored), and is the right choice for
-automated checks. `--mode game-check` does the same for `newguy` and
-`tiamat`.
+automated checks.
 
 Per-run game settings ride in `--victory-set` as comma-separated
 `KEY=VALUE` pairs; they become environment variables for the game process
@@ -364,8 +358,8 @@ Watch the launcher output first. The host prints `STREAM_READY ...`,
 `TUNNELS video=... audio=... control=...` when the three forwarded
 connections are up, and a `RuntimeError: Stream application exited with
 code N` if the game process dies. Check modes save host logs and metrics
-under `artifacts/` next to the launcher (for example `artifacts/verify-v2/`,
-`artifacts/game-check-v2/`, `artifacts/victory-check/`).
+under `artifacts/` next to the launcher (for example `artifacts/verify-v2/` and
+`artifacts/victory-check/`).
 
 **No video, or the player never opens.** Confirm the `TUNNELS` line appears.
 If the host stops before it, read the first error: a missing `libx264`
@@ -463,16 +457,12 @@ account; treat them as internal-only evidence, not as a re-run for this copy:
 - D3D12 interactive harness (`d3d12 --mode verify`, 960x540@60): passed,
   hardware decode in the Windows player, audio packets received, scripted
   keyboard and mouse phases verified.
-- New Guy DX12 (`newguy --mode game-check`): passed, menu and gameplay
-  frames decoded with scripted movement and mouse input.
 - Local loopback smoke test of the PyQt6 player (decode across a forced
   disconnect/reconnect, HUD/fullscreen/mouse-lock toggles): passed.
 - `victory` title path: decoded frames were observed, but the internal
   report recorded black frames and an initialization crash. Do not treat
   the `victory` path as validated end to end. See
   [docs/RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md).
-- Tiamat: started under Wine but stopped before rendering at a Winsock
-  query; see the experiments index.
 
 Local checks run on this copy (see the commit message for the exact list):
 Python compilation of every `.py` file, import of the launcher, runtime, and
@@ -493,7 +483,6 @@ Modal for this copy, because launching jobs was out of scope. Your first
 | `vkx_runtime.py`, `Play-VKX.ps1` | Linux-native `nativ64` / `vkx` launcher, cache staging, and Modal `NativeSession` runner. |
 | `prepare_vkx.py`, `build_vkx32.py`, `vkx_preflight.py` | Optional `vkx` pipeline pre-compilation, source rebuilds (`VI_CLOUD_VKX_SRC_ZIP`), and preflight checks. |
 | `runtime_manifest.json`, `runtime_manifest.example.json` | Pinned commits and checksums; example for your own prebuilt image. |
-| `tiamat_loopback.py` | Optional Winsock loopback shim for the Tiamat experiment. |
 | `native/` | Files baked into the Modal image: WSI patching, runtime builder, wineserver rbtree patch, input daemon, SIGSEGV shim, fault probe. |
 | `scripts/` | `build_probes.ps1` (rebuild probe executables) and the rsync-based game uploader. |
 | `config/` | Sanitized environment-variable example. |
@@ -510,13 +499,12 @@ on Windows with Visual Studio C++ tools.
 This is a sanitized copy of an internal working tree. The items in
 [docs/RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md) still require private or
 user-supplied material, or a maintainer decision, and block calling any fork
-a clean public release. In short: the `victory`, `leonida`, and `larp` game
-runtimes and the game executable are external and not included;
-`imgui_dx12.exe`, the DXC/D3DCompiler DLLs, and the pinned `artifacts/bin`
-test executables have no source or build instructions in this repo; DLSS-G
-needs user-supplied NVIDIA DLLs that must never be committed; and the
-committed internal reports were excluded because they contain personal
-paths, Modal app and image IDs, and hashes of proprietary game files.
+a clean public release. In short: the `victory`, `leonida`, `larp`, and
+`nativ64` game runtimes and game executable are external and not included; the
+DXC/D3DCompiler DLLs and pinned `artifacts/bin` test executables have no
+source or build instructions in this repo; DLSS-G needs user-supplied NVIDIA
+DLLs that must never be committed; and internal reports were excluded because
+they contain personal paths, Modal IDs, and hashes of proprietary game files.
 
 ## License and legal
 

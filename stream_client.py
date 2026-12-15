@@ -919,102 +919,6 @@ def run_verify(video_addr, audio_addr, control_addr, token: str, out_dir: Path, 
     print("VERIFY_V2_PASS=True", flush=True)
 
 
-def run_game_check(video_addr, audio_addr, control_addr, token: str, out_dir: Path,
-                   play_seconds: int = 45, transport: str = "tcp-framed"):
-    out_dir.mkdir(parents=True, exist_ok=True)
-    control = ControlClient(*control_addr, token)
-    audio = AudioPlayerThread(*audio_addr, token)
-    audio.start()
-
-    lock = threading.Lock()
-    latest = {"rgb": None, "count": 0, "now": 0.0, "diffs": []}
-    first_event = threading.Event()
-
-    def on_frame(rgb, count, now):
-        with lock:
-            if latest["rgb"] is not None:
-                latest["diffs"].append(float(np.abs(rgb.astype(np.int16) - latest["rgb"]).mean()))
-            latest["rgb"] = rgb
-            latest["count"] = count
-            latest["now"] = now
-        first_event.set()
-
-    video = VideoDecoderThread(*video_addr, token, transport=transport, on_frame=on_frame)
-    video.start()
-
-    def snap(label):
-        with lock:
-            rgb = latest["rgb"].copy() if latest["rgb"] is not None else None
-            c = latest["count"]
-        if rgb is not None:
-            Image.fromarray(rgb).save(out_dir / f"{label}.png")
-        return rgb, c
-
-    try:
-        if not first_event.wait(timeout=60):
-            raise TimeoutError("No video frame received from game")
-        time.sleep(5.0)
-        snap("01_menu")
-        # Click New Guy Start button + focus window
-        control.send({"type": "game_click", "x": 500, "y": 402})
-        time.sleep(8.0)
-        world0, _ = snap("02_world_start")
-
-        # Test simultaneous keyboard movement (W+D) + jump
-        control.send({"type": "key_down", "key": "w"})
-        control.send({"type": "key_down", "key": "d"})
-        control.send({"type": "key_press", "key": "space"})
-        time.sleep(2.5)
-        control.send({"type": "key_up", "key": "w"})
-        control.send({"type": "key_up", "key": "d"})
-        snap("03_after_move")
-
-        # Test relative mouse camera sweep (stepwise smooth XTest relative deltas)
-        cam_before, _ = snap("04_before_camera")
-        for _ in range(15):
-            control.send({"type": "mouse_relative", "dx": 28, "dy": -4})
-            time.sleep(0.025)
-        time.sleep(0.8)
-        cam_after, _ = snap("05_after_camera")
-        cam_diff = float(np.abs(cam_after.astype(np.int16) - cam_before).mean()) if cam_before is not None and cam_after is not None else 0.0
-
-        # Sustained gameplay hold
-        end_t = time.monotonic() + max(5.0, play_seconds - 12.0)
-        while time.monotonic() < end_t:
-            for k in ("w", "a", "d"):
-                control.send({"type": "key_down", "key": k})
-                time.sleep(1.5)
-                control.send({"type": "key_up", "key": k})
-                control.send({"type": "mouse_relative", "dx": -120, "dy": 0})
-                time.sleep(0.8)
-                if time.monotonic() >= end_t:
-                    break
-        snap("06_world_end")
-    finally:
-        video.stop_event.set()
-        audio.stop_event.set()
-        control.close()
-
-    res = {
-        "frames": video.frames_decoded,
-        "codec": video.codec_name,
-        "fps": round(video.fps, 2),
-        "bitrate_mbps": round(video.bitrate_mbps, 2),
-        "max_frame_gap_ms": round(video.max_gap_ms, 2),
-        "gaps_over_100ms": video.gaps_over_100ms,
-        "rtt_ms": round(control.rtt_ms, 2),
-        "audio_packets": audio.packets_received,
-        "audio_peak_rms": round(audio.peak_rms, 1),
-        "camera_sweep_diff": round(cam_diff, 2),
-        "reconnects": video.reconnects + control.reconnects,
-    }
-    (out_dir / "game-check-v2.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
-    print("GAME_CHECK_V2=" + json.dumps(res), flush=True)
-    if res["frames"] < 150 or res["camera_sweep_diff"] < 1.0:
-        raise RuntimeError(f"Game check failed: {res}")
-    print("GAME_CHECK_V2_PASS=True", flush=True)
-
-
 def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir: Path,
                       play_seconds: int = 120, transport: str = "tcp-framed", server_call=None,
                       manual_confirm: bool = False, init_seconds: int = 0):
@@ -1253,13 +1157,12 @@ if __name__ == "__main__":
     ap.add_argument("--video", required=True, help="host:port")
     ap.add_argument("--audio", required=True, help="host:port")
     ap.add_argument("--input", required=True, help="host:port")
-    ap.add_argument("--mode", choices=["play", "verify", "game-check"], default="play")
+    ap.add_argument("--mode", choices=["play", "verify"], default="play")
     ap.add_argument("--transport", choices=["tcp-framed", "tcp-mpegts"], default="tcp-framed")
     ap.add_argument("--fullscreen", action="store_true")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--frames", type=int, default=300)
-    ap.add_argument("--play-seconds", type=int, default=45)
     ap.add_argument("--out-dir", default=str(Path(__file__).resolve().parent / "artifacts/client-v2"))
     args = ap.parse_args()
 
@@ -1273,8 +1176,6 @@ if __name__ == "__main__":
     v_addr, a_addr, i_addr = split_hp(args.video), split_hp(args.audio), split_hp(args.input)
     if args.mode == "verify":
         run_verify(v_addr, a_addr, i_addr, token, Path(args.out_dir), args.frames, transport=args.transport)
-    elif args.mode == "game-check":
-        run_game_check(v_addr, a_addr, i_addr, token, Path(args.out_dir), args.play_seconds, transport=args.transport)
     else:
         run_play(v_addr, a_addr, i_addr, token=token, transport=args.transport, fullscreen=args.fullscreen,
                  width=args.width, height=args.height)

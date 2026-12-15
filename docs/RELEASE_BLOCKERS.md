@@ -4,13 +4,9 @@ This copy is sanitized and ready to inspect locally. It is not yet a clean
 public release. Resolve or explicitly accept each item below before
 publishing a fork.
 
-## 1. No licence for this code
+## 1. Licence
 
-There is no `LICENSE` file. The internal tree this was copied from had none
-for the streaming code. The maintainer must choose a licence and add it
-before any public release. Until then, treat the code as all rights reserved
-and do not redistribute it. See `THIRD_PARTY_NOTICES.md` for components that
-are fetched at build or run time; their licences are separate.
+This repository's own streaming/launcher code is under the MIT License (`LICENSE`). See `THIRD_PARTY_NOTICES.md` for components that are fetched at build or run time; their licences are separate.
 
 ## 2. Game runtimes and game files are external (by design, still a blocker for those modes)
 
@@ -43,8 +39,6 @@ need them cannot run until you supply your own builds:
   internal packaging script that produced them was not copied: it hard-codes
   an author Modal profile and baseline image ID. Publish a sanitized
   version before claiming the pinned tests are reproducible.
-- `artifacts/bin/imgui_dx12.exe` (needed by `--app-kind imgui`; no source in
-  the internal tree this was copied from).
 - `artifacts/bin/d3dcompiler_47.dll`, `dxcompiler.dll`, `dxil.dll`,
   `dxc.exe` (Microsoft shader compiler components; no source or download
   instructions in this repo, and redistribution terms must be checked with
@@ -76,9 +70,6 @@ contain personal paths, Modal IDs, and proprietary file hashes):
 - The `victory` title path decoded frames but the internal report recorded
   uniformly black frames and a crash during initialization. Treat
   `victory`/`leonida`/`larp` gameplay as not validated end to end.
-- Tiamat started under Wine but stopped before rendering at a Winsock
-  `IPV6_V6ONLY` query on a loopback socket; the optional loopback shim
-  (`tiamat_loopback.py`) did not fix it in the internal validation.
 - WebRTC was evaluated and not implemented: Modal forwards here are TCP/TLS,
   and there is no UDP media path without an external TURN server. The probe
   remains in `experiments/modal_probes/webrtc_probe.py`.

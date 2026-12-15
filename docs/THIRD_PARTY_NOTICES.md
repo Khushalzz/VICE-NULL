@@ -22,17 +22,6 @@ System packages installed with `apt` inside your Modal image (FFmpeg,
 PulseAudio, X11/XTest libraries, Mesa Lavapipe when `VI_CLOUD_LAVAPIPE=1`,
 and build tools) come from the Ubuntu archives and keep their own licences.
 
-## Fetched at run time (only for the modes that use them)
-
-- Tiamat 0.4.2 Windows build: downloaded by `stream_server.py` from its
-  GitHub release and verified against a SHA-256 pinned in the code. Its
-  licence was not verified in this repo; the download happens in your
-  container, so no copy is redistributed here.
-- New Guy: the launcher reads the hash of a zip you supply locally, then
-  fetches the current download URL from the publisher's itch.io page. The
-  game itself is the publisher's work under the publisher's terms; nothing
-  is bundled here.
-
 ## Python dependencies (not vendored)
 
 `requirements.txt` lists the launcher/player dependencies (`modal`, `PyAV`,
