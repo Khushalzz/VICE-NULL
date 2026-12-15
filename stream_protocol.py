@@ -1,4 +1,4 @@
-"""Shared framing, Annex-B access unit splitting, and TLS auth helpers for VI-Cloud v2."""
+"""Shared framing, Annex-B access unit splitting, and TLS auth helpers for VICE//NULL v2."""
 
 import socket
 import ssl

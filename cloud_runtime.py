@@ -1,4 +1,4 @@
-"""Isolated runtime helpers for VI-Cloud (read-only over baseline image and parent binaries).
+"""Isolated runtime helpers for VICE//NULL (read-only over baseline image and parent binaries).
 
 Public-copy adaptations (see README.md): the baseline image can be built
 from source in your own Modal account (``VI_CLOUD_BASE_IMAGE=source``, the

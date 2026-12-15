@@ -1,3 +1,3 @@
-"""Compatibility suite entry point using the shared Project VI-Cloud runtime."""
+"""Compatibility suite entry point using the shared Project VICE//NULL runtime."""
 
 from run_compat import app, main

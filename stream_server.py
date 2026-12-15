@@ -127,7 +127,7 @@ def validation_window(xenv, app_kind):
         if not found.stdout.strip():
             found = subprocess.run(["xdotool", "search", "--onlyvisible", "--classname", "."], env=xenv, capture_output=True, text=True)
     else:
-        found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "VI-Cloud"], env=xenv, capture_output=True, text=True)
+        found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "VICE//NULL"], env=xenv, capture_output=True, text=True)
     windows = []
     for identifier in found.stdout.split():
         query = subprocess.run(["xdotool", "getwindowgeometry", "--shell", identifier], env=xenv, capture_output=True, text=True)
@@ -276,7 +276,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     wc.hInstance = hInst;
     wc.lpszClassName = "D3D12StreamCls";
     RegisterClassA(&wc);
-    HWND hwnd = CreateWindowExA(0, wc.lpszClassName, "VI-Cloud D3D12 Stream", WS_POPUP | WS_VISIBLE,
+    HWND hwnd = CreateWindowExA(0, wc.lpszClassName, "VICE//NULL D3D12 Stream", WS_POPUP | WS_VISIBLE,
                                 0, 0, 960, 540, NULL, NULL, hInst, NULL);
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);

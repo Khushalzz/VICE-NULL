@@ -1,4 +1,4 @@
-"""Linux native launcher for the interactive VI-Cloud player."""
+"""Linux native launcher for the interactive VICE//NULL player."""
 import json
 import os
 from pathlib import Path

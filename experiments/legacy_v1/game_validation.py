@@ -28,7 +28,7 @@ def validate(video_address, input_address, token, output, play_seconds, show, ap
         from PIL import Image, ImageTk
 
         viewer = tkinter.Tk()
-        viewer.title("VI-Cloud DX12 Game Validation")
+        viewer.title("VICE//NULL DX12 Game Validation")
         canvas = tkinter.Label(viewer)
         canvas.pack()
         viewer.protocol("WM_DELETE_WINDOW", viewer.quit)

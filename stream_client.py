@@ -1,4 +1,4 @@
-"""VI-Cloud v2 Windows gaming client: PyQt6 fullscreen, Intel QSV HW decode, Raw Mouse, & Audio."""
+"""VICE//NULL v2 Windows gaming client: PyQt6 fullscreen, Intel QSV HW decode, Raw Mouse, & Audio."""
 
 import argparse
 from collections import deque
@@ -520,7 +520,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
     class PlayerWindow(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("VI-Cloud Player | nativ64 / vkx" if os.environ.get("VI_CLOUD_VKX") == "1" else "VI-Cloud Player")
+            self.setWindowTitle("VICE//NULL Player | nativ64 / vkx" if os.environ.get("VI_CLOUD_VKX") == "1" else "VICE//NULL Player")
             self.resize(width, height)
             self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             self.setMouseTracking(True)
@@ -710,7 +710,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
             else:
                 p.setPen(QColor(220, 220, 230))
                 p.setFont(QFont("Consolas", 14))
-                p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Connecting to the VI-Cloud stream...")
+                p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Connecting to the VICE//NULL stream...")
 
             if self.show_hud:
                 lock_txt = "LOCKED (F8/Esc unlock)" if self.mouse_locked else "FREE (F8 lock for camera)"
@@ -719,7 +719,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
                                 if video._last_arrival is not None else 0)
                 decode_fps = video.fps if frame_age_ms < 1000 else 0
                 hud = (
-                    f"VI-CLOUD | {sw}x{sh} | {decode_fps:.1f} decode FPS | {video.codec_name} | "
+                    f"VICE//NULL | {sw}x{sh} | {decode_fps:.1f} decode FPS | {video.codec_name} | "
                     f"RTT: {control.rtt_ms:.0f} ms | Input ACK: {control.input_ack_ms:.0f} ms | "
                     f"Frame age: {frame_age_ms:.0f} ms | Max gap: {video.max_gap_ms:.0f} ms | "
                     f"{video.bitrate_mbps:.2f} Mbps | Audio: {audio.buffer_ms:.0f}ms | {lock_txt} | F10 Menu | F11 Full | F9 HUD"
@@ -1153,7 +1153,7 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="VI-Cloud v2 Low-Latency Gaming Client")
+    ap = argparse.ArgumentParser(description="VICE//NULL v2 Low-Latency Gaming Client")
     ap.add_argument("--video", required=True, help="host:port")
     ap.add_argument("--audio", required=True, help="host:port")
     ap.add_argument("--input", required=True, help="host:port")

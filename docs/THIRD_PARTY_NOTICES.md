@@ -4,7 +4,7 @@ No third-party binaries are included in this repository. The build and
 runtime fetch the components below at pinned revisions. Each component keeps
 its own licence; this file only records what is fetched and where the pin
 lives so a maintainer can verify terms before publishing. Nothing here is a
-licence grant for VI-Cloud itself (see `RELEASE_BLOCKERS.md` item 1).
+licence grant for VICE//NULL itself (see `RELEASE_BLOCKERS.md` item 1).
 
 ## Fetched when the baseline image is built (`native/build_modal_runtime.sh`)
 

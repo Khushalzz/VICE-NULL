@@ -1,4 +1,8 @@
-# VI-Cloud (`mandy-cloud`)
+# VICE//NULL
+
+**Virtualized Interactive Cloud Execution**
+
+*Beyond native execution boundaries.*
 
 Cloud gaming stack, Wine/gVisor compatibility shims, and dual-runtime launcher
 for streaming **Grand Theft Auto VI (Xbox Series S/X)** and Direct3D 12 /
@@ -9,6 +13,9 @@ You supply your own legally obtained game assets, runtime binaries, and Modal
 account. This repository contains the host launcher, Windows client, streaming
 protocol, WSI/gVisor/wineserver native patches, and `nativ64`/`vkx`
 integration — **no game executables, archives, keys, or proprietary DLLs**.
+
+
+> Compatibility note: Existing `VI_CLOUD_*` environment variables, `vi-cloud-*` Modal resource names, and internal runtime paths are retained so existing configurations, volumes, and caches continue to work.
 
 ---
 
@@ -66,7 +73,7 @@ All captures below are direct decoded frames streamed from Modal L40S containers
 
 ## Architecture
 
-`VI-Cloud` supports two fundamentally different translation stacks inside the
+`VICE//NULL` supports two fundamentally different translation stacks inside the
 same headless Modal container and TLS streaming pipeline:
 
 ```mermaid
@@ -157,7 +164,7 @@ and Wine:
 | **08** | `08-libdeflate-inflate.patch` | `LEONIDA_INFLATE_LIBDEFLATE=1` | Adds `libdeflate` fast-path inflate with `zlib-rs` fallback in `dstorage.rs` (after Darner PR-1005 audit; confirmed in binaries). |
 | **09** | `native/wineserver-view-tree.patch` | `VI_WINESERVER_TREE=1` | **Built in this repo:** backports Wine `3217449b1f` per-process view rbtree onto Proton `wine-11.0-g957ac7cfa4f` (`native/build_modal_runtime.sh`). |
 
-Additional launcher fixes landed directly in `mandy-cloud`:
+Additional launcher fixes landed directly in VICE//NULL:
 - **Mandy Wine fixes & thread defaults:** `LEONIDA_PAGE_ASK=0` eliminates `30.1 ms` `K32QueryWorkingSetEx` walks; `VI_CLOUD_DRIVER_CACHE_TRIM=0` (default) skips 5× `~3,000`-call `VirtualQuery` sweeps (`73–132 ms` stalls) on 32–64 GiB containers; `VI_CLOUD_SUBRENDER_WORKERS=5` (default) preserves native async compute; `LARP` launcher bug (`leonida_console` `NameError`) and `LEONIDA_STREAMLINE_DIR` wiring fixed.
 - **Streamline DLSS-G staging:** Conditional `/opt/vi-cloud/streamline` mount in `cloud_runtime.py` + `LEONIDA_FRAME_GEN=2..6` support (NVIDIA SDK DLLs never committed).
 - **Manifest integrity fix:** Synced `runtime_manifest*.json` SHA-256 hashes for `native/build_modal_runtime.sh`, `native/gvisor_sigsegv_fix.c`, and `native/memory_fault_probe.c` after `fingerprint()` mismatch detection.
