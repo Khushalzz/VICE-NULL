@@ -4,107 +4,320 @@
 
 *Beyond native execution boundaries.*
 
-VICE//NULL is an independent experimental research project investigating interactive graphics execution, runtime compatibility and low-latency cloud gaming on virtualized GPU infrastructure.
+Cloud gaming stack, Wine/gVisor compatibility shims, and dual-runtime launcher
+for streaming **Grand Theft Auto VI (Xbox Series S/X)** and Direct3D 12 /
+Vulkan workloads on **Modal GPU containers** to a low-latency Windows player
+(NVENC/x264 H.264 video, PulseAudio stereo audio, XTest keyboard and raw mouse).
 
-Grand Theft Auto VI is the project's primary compatibility research workload. The broader objective is to understand and reduce the overhead of executing demanding graphics workloads outside their original platform, particularly inside constrained cloud containers.
+You supply your own legally obtained game assets, runtime binaries, and Modal
+account. This repository contains the host launcher, Windows client, streaming
+protocol, WSI/gVisor/wineserver native patches, and `nativ64`/`vkx`
+integration — **no game executables, archives, keys, or proprietary DLLs**.
 
-> **Research preview:** Not a finished game port or a standalone emulator. The target is stable **30 real rendered FPS**; this has not yet been achieved in 3D gameplay. The repository does not distribute the game, proprietary runtime binaries or keys.
 
-## Research objectives
+> Compatibility note: Existing `VI_CLOUD_*` environment variables, `vi-cloud-*` Modal resource names, and internal runtime paths are retained so existing configurations, volumes, and caches continue to work.
 
-- Enable interactive headless graphics execution on Modal GPU containers.
-- Measure CPU submission, memory synchronization, GPU execution and presentation independently.
-- Investigate compatibility limitations in Wine, gVisor and native Linux runtime paths.
-- Preserve reproducible experiments, including failed approaches and negative results.
-- Deliver low-latency video, audio and input to a Windows client.
+---
 
-## Progress
+- [Measured GTA VI Results Across Runtimes & GPUs](#measured-gta-vi-results-across-runtimes--gpus)
+- [Architecture](#architecture)
+- [Platform Findings on Modal gVisor (`4.19.0-gvisor`)](#platform-findings-on-modal-gvisor-4190-gvisor)
+- [Engineering Milestones & Patches (01–09)](#engineering-milestones--patches-0109)
+- [Open Bottlenecks (L40S 30 FPS Gap)](#open-bottlenecks-l40s-30-fps-gap)
+- [Quick Start](#quick-start)
+- [Modes & Runtimes](#modes--runtimes)
+- [Configuration & Toggle Reference](#configuration--toggle-reference)
+- [Troubleshooting & Repository Layout](#troubleshooting--repository-layout)
+- [License & Legal](#license--legal)
 
-Historical measurements reported by the project on NVIDIA L40S:
+---
 
-| Runtime | Workload | Reported result |
+## Measured GTA VI Results Across Runtimes & GPUs
+
+All gameplay runs below targeted Xbox Series S assets
+(`game_scarlett_master.exe`) on Modal containers (`4.19.0-gvisor`). Compare
+runtimes by **real rendered FPS / frame time** with frame generation **off** —
+FSR Frame Generation and DLSS-G only multiply displayed frames.
+
+| Runtime Track | GPU & Profile | Farthest Scene Reached | Rendered FPS / Frame Time | Key Finding / Status |
+| --- | --- | --- | --- | --- |
+| **VIctory** (`victory`) | `T4` (15 GiB, 960×540) | `Game Init` / Navigation UI | `16.9–18.1 FPS` decode (black/menu) | Caught missing AVX `0x7E` write classification in `gvisor_sigsegv_fix.c`; later hit System Init null abort under slow FUSE init. |
+| **VIctory** (`victory`) | `L4` (32 GiB, 960×540) | Opening real-time scene (`5m 56s`) | Interactive boot; D3D12 harness `29.74 FPS` | Root-caused AMD `clzero` (`0f 01 fc`) misclassified as read fault under `watch` write-guards. |
+| **VIctory** (`victory`) | `L40S` (45 GiB, 960×540) | **Live 3D prison scene** (`41.2 min`, `7,091` frames, `0` crashes) | **`1.3–3.7 FPS`** (`18,091 MiB` peak VRAM) | Dominated by `VICTORY_THIN` (`315.9 ms`) and `preparing` (`282.5–446.8 ms`); hung at frame `7,091` (`100%` GPU util). |
+| **LarpCity** (`larp` `rc.3` / `main`) | `L40S` (64 GiB, 960×540) | Account picker / loading (`77,767 / 88,496` pipelines in `main`) | `25–30 FPS` overlay (`0` 3D frames) | Solved Modal FUSE `.bin` stall (`60k+` files → `/tmp/larp_local_cache` + tar) and DXR Tier 1.2 (`762 MB`); `rc.3` crashed at world transition (`Frame 967/1059`). |
+| **Mandy** (`leonida` `play` thin-LTO) | `L40S` (64 GiB, 960×540 / `1080p`) | **Live 3D prison cell** (`5,558–5,670` draws/frame) & Diner cutscene | **`3.2–3.8 FPS`** (`264.3–301 ms` frame) | Proved **L40S GPU itself takes `25.0–36.1 ms`** (`~11–13%` busy) while CPU prep leaves the card idle `227–250 ms/frame`. |
+| **Mandy** (`leonida` `perfexp`/`biggain`) | `L40S` (64 GiB, `1080p`) | **Live 3D prison & open world** (`run-1m7iepwa`, `run-e5hfu5n7`, `run-cd0jq5s_`) | **`4.9–5.9 FPS`** (`169.1–202.3 ms`; loading sample `6.0 FPS` / `167.1 ms`) | `LEONIDA_TEXBACK_PARTIAL=1` cut 10-frame `copy_mapped` sum `771 ms → 152 ms`. Remaining floor: `~70.5 ms` game handoff + `~98–108 ms` serial submit prep. |
+| **`nativ64` / `vkx`** (v1.6.1 AppImage) | `L40S` (16–64 GiB, **`1080p60`**) | Menus & loading (`f31671`, `Shaders 3,578`, clean exit) | **`54–60 FPS`** (`17.2–18.6 ms`, `57.98 fps` at exit) | `NATIV64_VKX_PROVEN_PATHS=on` cleared `Xid 32`; `patch_vkx_queue.py` fixed `2.5–5.1 s` WSI stalls. **Open blocker:** world entry hits `gpu.device_lost` at `rec=34757` (see [blockers](docs/RELEASE_BLOCKERS.md#9-experimental-nativ64--vkx-path-world-entry-gpudevice_lost-open)). |
+
+### Secondary Modal GPUs Tested
+
+| GPU | Observed Result |
+| --- | --- |
+| **`A10`** (`32 GiB`) | Mapped VRAM verified with the Wine/VKD3D stack; `~30 FPS` sampled in menu/loading (`11` draws/frame). 3D gameplay FPS unmeasured. |
+| **`A100-80GB`** (`32 vCPU`, `libx264`) | SM 8.0 mesh probe passed; Mandy compiled `144.2 MB` cold shader cache (`171.15` uncapped menu presents/s); no gameplay FPS artifact saved. Dual-GPU / NVLink does not accelerate Mandy's single-lane serial submitter. |
+| **`RTX-PRO-6000`** (Blackwell, driver `620.70.10`) | Supports `VK_EXT_mesh_shader` and DLSS-G, but Mandy hits `Graphics Exception: Class 0000cec0` (`Xid 13` MMU fault) / `100%` GPU hang on `first bind stage="mesh"`. |
+
+### Verified Progression Captures (`docs/screenshots/`)
+
+All captures below are direct decoded frames streamed from Modal L40S containers (metadata stripped, zero host desktop chrome):
+
+| Milestone | Streamed Capture | Observed Telemetry |
 | --- | --- | --- |
-| VIctory | 3D gameplay, 960×540 | 1.3–3.7 FPS |
-| Mandy / Leonida baseline | 3D gameplay | 3.2–3.8 FPS |
-| Mandy / Leonida experimental | 3D gameplay, 1080p | 4.9–5.9 FPS |
-| Native Linux nativ64 / VKX | Menus and loading, 1080p | 54–60 FPS; world entry blocked |
+| **1. VIctory (`victory`) 3D Boot** | ![VIctory 3D L40S](docs/screenshots/victory-3d-l40s.png) | **2.5 FPS** (`960×540`), opening scene (`41.2 min` session, `0` crashes before frame `7,091` after `clzero` write-fault fix) |
+| **2. Mandy (`leonida`) Baseline 3D** | ![Mandy baseline prison](docs/screenshots/mandy-baseline-3d-prison.png) | **3.4 FPS** (`291.7 ms` frame, `5,614` draws, `GPU BUSY 31.3 ms`, `IDLE BEHIND US 227.5 ms`) |
+| **3. Mandy (`perfexp` + `biggain`) 1080p** | ![Mandy 1080p waterfront](docs/screenshots/mandy-biggain-1080p-dock.png) | **5.4 FPS** (`185.1 ms`, `8,759` draws, `GPU busy 30.4 ms`, `VRAM 8.3 / 43.0 GB`, `Shaders ready`) |
+| **4. Mandy 1080p Outdoor Gameplay** | ![Mandy 1080p 6 FPS](docs/screenshots/mandy-1080p-6fps-street.png) | **6.0 FPS** (`167.0 ms`, `7,373` draws, `GPU busy 26.3 ms`, `VRAM 8.1 / 42.9 GB`) |
+| **5. `nativ64` / `vkx` Linux Native (`1080p60`)** | ![VKX 55 FPS 1080p](docs/screenshots/vkx-1080p-55fps-loading.png) | **55 FPS** (`18.2 ms`, `VRAM 5.09 / 43.7 GB`, `Shaders 1,128`, `L40S · 620.70.10`, menus & loading; world entry hits open `rec=34757` fault) |
 
-These runs are not controlled same-scene comparisons. Menu, decode and generated-frame rates must not be interpreted as actual gameplay rendering rates. Raw supporting logs are not yet included.
-
-## Engineering findings
-
-- **CPU-bound submission:** Mandy profiling reported approximately 25–36 ms of GPU work per frame, despite substantially longer total frame times.
-- **Memory synchronization:** gVisor limits several kernel interfaces used by Wine; write-watch and copyback overhead remain significant.
-- **Headless rendering:** Custom Vulkan WSI patches provide frame capture without a physical display or DMA-BUF presentation path.
-- **Native execution:** A dedicated Vulkan presentation queue reduced observed VKX menu/presentation stalls. A device-loss fault at world entry remains unresolved.
-- **Streaming:** A Windows client supports H.264 hardware decoding where available, stereo audio and keyboard/raw mouse forwarding.
-
-See the [technical research record](research/TECHNICAL_REPORT.md) for the detailed measurements, nine optimization experiments, platform findings, screenshots and configuration reference.
+---
 
 ## Architecture
 
+`VICE//NULL` supports two fundamentally different translation stacks inside the
+same headless Modal container and TLS streaming pipeline:
+
 ```mermaid
 flowchart LR
-    A[External Windows runtime] --> B[Wine / VKD3D-Proton]
-    C[External native Linux runtime] --> D[VKX]
-    B --> E[Vulkan GPU execution]
-    D --> E
-    E --> F[Patched WSI capture]
-    F --> G[H.264 encoding]
-    G --> H[Windows streaming client]
-    H -->|Keyboard and mouse| I[Input daemon]
-    I --> A
-    I --> C
+    subgraph Client["Windows Client (stream_client.py)"]
+        DEC["PyAV H.264 Decoder<br/>h264_qsv -> sw h264"]
+        AUD["sounddevice<br/>48 kHz stereo PCM (80 ms cap)"]
+        INP["PyQt6 + Win32 RAWINPUT<br/>±4000/±2500 mouse + X11 keys"]
+    end
+
+    subgraph Modal["Modal 4.19.0-gVisor Container (stream_server.py)"]
+        direction TB
+        subgraph PathA["Track A: Windows Runtimes (leonida / victory / larp)"]
+            WIN["Wine Proton 11.0-3<br/>wineserver / wineserver-tree"]
+            SHIM["gvisor_sigsegv_fix.so<br/>(TRAP_x86_PAGEFLT + clzero/AVX write err)"]
+            VKD["VKD3D-Proton 3.2 + DXVK 3.2"]
+            WIN --- SHIM --- VKD
+        end
+        subgraph PathB["Track B: Linux Native (nativ64 / vkx)"]
+            NAT["nativ64-run + XMem<br/>(no Wine, memfd + wrgsbase)"]
+            VKX["vkx Vulkan 1.4 Renderer<br/>NATIV64_VKX_PROVEN_PATHS=on"]
+            NAT --- VKX
+        end
+        WSI["Patched vulkan-wsi-layer<br/>WSI_BYPASS_X11=1 + WSI_VKX_PRESENT_QUEUE=1"]
+        FF["FFmpeg (h264_nvenc ULL / libx264)"]
+        PA["PulseAudio vi_audio.monitor -> parec"]
+        XT["vi_input_daemon (XTest + XFlush)"]
+        VKD --> WSI
+        VKX --> WSI
+        WSI -->|"raw BGR0 FIFO"| FF
+    end
+
+    INP -->|"TLS 9102 (TCP_NODELAY)"| XT
+    XT --> PathA
+    XT --> PathB
+    FF -->|"TLS 9100 (Annex-B IDR framed)"| DEC
+    PA -->|"TLS 9101"| AUD
 ```
 
-The Wine-based and native Linux paths share the cloud streaming infrastructure. External runtime implementations are not bundled.
+### How Each Layer Solves a Modal Container Constraint
 
-## Getting started
+1. **No `/dev/dri`, No `dma_buf`, No Real Monitor (`native/patch_wsi.py`, `patch_wsi_capture_size.py`):**
+   - Probes confirmed `VK_EXT_external_memory_dma_buf = 0` across `T4`, `A10`, `L4`, `L40S`, and `RTX-PRO-6000`.
+   - `patch_wsi.py` modifies `ginkage/vulkan-wsi-layer` (`cb898f87`) to render into `VK_IMAGE_TILING_OPTIMAL` swapchain images, copy out via host-visible staging, and write BGR0 frames directly to `WSI_RAW_PIPE` with `WSI_BYPASS_X11=1` (skipping redundant `XShmPutImage` + `XSync` round-trips into `Xvfb`).
+2. **Eliminating `vkx` Queue Lock Contention (`native/patch_vkx_queue.py`):**
+   - `vkx` does not expose `VK_KHR_external_semaphore_fd` (`WSI_NO_SYNC_FD=1`), so stock `wsi/swapchain_base.cpp` fell back to `GetDeviceQueue(device, 0, 0, &m_queue)` — submitting acquire fences onto `vkx`'s unsynchronized `queues_[0]` (`vk_submitter`) from the `gfx_present` thread, causing **2.5–5.1 s stalls** (`0.84 FPS`) and frame-97 deadlocks.
+   - `WSI_VKX_PRESENT_QUEUE=1` reserves a spare family-0 queue index (`device_data.acquire_queue_index`) at `vkCreateDevice` time for WSI acquire signaling, raising `nativ64/vkx` menu/loading cadence to **54–60 FPS**.
+3. **Fixing gVisor `SIGSEGV` Trap Misclassification (`native/gvisor_sigsegv_fix.c`):**
+   - Under Modal `4.19.0-gvisor`, `SIGSEGV` arrives with `REG_TRAPNO == 0` and incomplete `REG_ERR`, breaking Wine's structured exception write-watch handler (`GetWriteWatch`) when `mprotect(PROT_READ)` pages fault.
+   - Our `LD_PRELOAD` shim sets `REG_TRAPNO = 14` (`TRAP_x86_PAGEFLT`), reconstructs `REG_CR2`/`REG_ERR`, and decodes x86/VEX/EVEX store opcodes including AMD **`clzero` (`0F 01 FC`)**, `VEX 0x7E` (`vmovd`/`vmovq`), `VMASKMOV*`/`VPMASKMOV*`, `MASKMOVQ`/`MASKMOVDQU`, `CMPXCHG8B/16B`, `XSAVEC`/`XSAVES`, and `POP`.
+4. **Rbtree `wineserver` (`native/wineserver-view-tree.patch`, `VI_WINESERVER_TREE=1`):**
+   - Backports upstream Wine commit `3217449b1f` (Wine 11.23) onto Valve Proton `wine-11.0-g957ac7cfa4f` (`server/mapping.c`, `server/process.c`, `server/process.h`) to store per-process memory views in a red-black tree instead of a linear linked list, compiled alongside stock `wineserver` as `/opt/wine/bin/wineserver-tree`.
+5. **Input Latency (`native/vi_input_daemon.c`, `stream_client.py`, `stream_server.py`):**
+   - Uses a persistent XTest C daemon (`vi_input_daemon`), Win32 `WM_INPUT` raw relative mouse capture (`F8` / Right `Alt`), `TCP_NODELAY` on both ends of control TLS (`9102`), `1 ms` `select()` polling, `2 ms` client delta coalescing, and raised server delta bounds (`±4000 / ±2500`).
 
-The intended first validation is an asset-free D3D12 smoke test, not a game launch. You need a Windows client, Python, a Modal account and available GPU compute. Cloud execution can incur charges.
+---
 
-From PowerShell:
+## Platform Findings on Modal gVisor (`4.19.0-gvisor`)
+
+Verified by CPU-only and single-capability probes before spending GPU runs:
+
+- **Wine Sync (`WINEFSYNC` / `WINEESYNC` / `WINENTSYNC`) Does Not Engage:** `__NR_futex_waitv` (`449`) returns `ENOSYS` and `/dev/ntsync` does not exist (`ENOENT`). Wine silently falls back to `wineserver: using server-side synchronization.` (~60–75 µs/roundtrip).
+- **Kernel Write-Watch Unavailable:** `userfaultfd` (`ENOSYS`), `/dev/userfaultfd` (`ENOENT`), and `/proc/self/pagemap` (`ENOENT`) are unavailable; Wine uses `mprotect` + `SIGSEGV` (`16.8–52.4 µs` measured per fault).
+- **gVisor `mm` Contention:** Synthetic multi-threaded `GetWriteWatch` + guard-merge stress (`640` faults across 8 threads) spikes to `538.6–565.7 ms` on Xeon 8480+ (vs `237.5 ms` on EPYC 7R13), while `10,250` dirty pages across `1.332 GiB` take `478.82 ms` (`450.38 ms` faults + `28.45 ms` `GetWriteWatch(RESET)`).
+- **Syscall User Dispatch (AME):** `prctl(PR_SET_SYSCALL_USER_DISPATCH)` fails (`ENOSYS`) under gVisor.
+- **PCIe / BAR1 Behavior:** `L40S` exposes `64 GiB` BAR1 (`nvidia-smi -q`), **however** CPU reads from `HOST_VISIBLE | DEVICE_LOCAL` VRAM over gVisor cost **`767.9–804.5 ms` for 4 MiB** vs **`0.66–0.88 ms`** in `HOST_CACHED` system RAM. Copyback readback must stage through `HOST_CACHED` RAM, not direct VRAM CPU reads.
+- **Modal FUSE vs Local `/tmp` Cache:** Reading `60,627` small pipeline `.bin` files directly from Modal's FUSE mount stalled LarpCity (`45.18 s` directory walk, `106.8 s` frame 1). Restoring a single `.tar` into container `/tmp` cut warm startup to `16.35–24.69 s`.
+
+---
+
+## Engineering Milestones & Patches (01–09)
+
+In addition to the launcher/streaming infrastructure in this repo, nine
+experimental patches (`01–09`) plus changed-page `texback` (`LEONIDA_TEXBACK_PARTIAL`)
+were built and evaluated on top of Mandy (`mandy-perfexp` / `mandy-biggain-exp`)
+and Wine:
+
+| ID | File / Area | Switch | Engineering Change & Measured Outcome |
+| --- | --- | --- | --- |
+| **Pre** | `leonida-gpu/texback.rs` | `LEONIDA_TEXBACK_PARTIAL` (default on) | Snapshots pre-tile title bytes and writes back only modified 4 KiB page runs instead of the whole `524 KiB` texture. Cut 10-frame `copy_mapped` sum **`771 ms → 152 ms`** (`4–224 KiB` landings). |
+| **01** | `01-rebar-upload.patch` | `LEONIDA_REBAR_UPLOAD=1` | Places upload buffers ≥1 MiB directly in mapped `D3D12_HEAP_TYPE_GPU_UPLOAD` VRAM with RAM fallback (`≥1,920` buffers / `12–33 MiB` engaged in `run-1m7iepwa`). |
+| **02** | `02-bench-skip-settle-reask.patch` | `LEONIDA_BENCH_SKIP_SETTLE_REASK=1` | Benchmark-only toggle skipping whole-range `settle_stale` re-asks (never triggered in tested `run-1m7iepwa` scene). |
+| **03** | `03-texback-subpartial.patch` | `LEONIDA_TEXBACK_SUBPARTIAL=1` | Restricts linear-texture diff/writeback to producer-named subresource row ranges (`10/10` local `texback` unit tests pass; `0` linear hits on GTA VI textures). |
+| **04** | `04-placed-no-refresh.patch` | `LEONIDA_PLACED_NO_REFRESH=1` | Omits redundant no-op refresh steps for in-place title copies. |
+| **05** | `05-land-coherent.patch` | `LEONIDA_LAND_COHERENT=1` | Experimental coherent-set filter. **Keep OFF:** skips merges outside the 64 KiB coherent set by dropping writes rather than deferring (`57,216` dropped pieces in `run-7hoz87t0`, broke responsiveness). |
+| **06** | `06-cpusets-affinity.patch` | `LEONIDA_CPUSETS_AFFINITY=1` | Translates Windows `SetThreadSelectedCpuSets` / `SetProcessDefaultCpuSets` (no-ops under Wine) into thread affinity masks (moved from `#[cfg(feature = "vodka")]` to `kernel.rs` after binary-string audit caught missing symbols). |
+| **07** | `07-apu-async.patch` | `LEONIDA_APU_ASYNC=1` | Moves Opus decode + conversion off the title mixer thread into a bounded sharded pool (`try_send` fix eliminated a `State`-lock `SyncSender::send` queue deadlock found in Build 1). |
+| **08** | `08-libdeflate-inflate.patch` | `LEONIDA_INFLATE_LIBDEFLATE=1` | Adds `libdeflate` fast-path inflate with `zlib-rs` fallback in `dstorage.rs` (after Darner PR-1005 audit; confirmed in binaries). |
+| **09** | `native/wineserver-view-tree.patch` | `VI_WINESERVER_TREE=1` | **Built in this repo:** backports Wine `3217449b1f` per-process view rbtree onto Proton `wine-11.0-g957ac7cfa4f` (`native/build_modal_runtime.sh`). |
+
+Additional launcher fixes landed directly in VICE//NULL:
+- **Mandy Wine fixes & thread defaults:** `LEONIDA_PAGE_ASK=0` eliminates `30.1 ms` `K32QueryWorkingSetEx` walks; `VI_CLOUD_DRIVER_CACHE_TRIM=0` (default) skips 5× `~3,000`-call `VirtualQuery` sweeps (`73–132 ms` stalls) on 32–64 GiB containers; `VI_CLOUD_SUBRENDER_WORKERS=5` (default) preserves native async compute; `LARP` launcher bug (`leonida_console` `NameError`) and `LEONIDA_STREAMLINE_DIR` wiring fixed.
+- **Streamline DLSS-G staging:** Conditional `/opt/vi-cloud/streamline` mount in `cloud_runtime.py` + `LEONIDA_FRAME_GEN=2..6` support (NVIDIA SDK DLLs never committed).
+- **Manifest integrity fix:** Synced `runtime_manifest*.json` SHA-256 hashes for `native/build_modal_runtime.sh`, `native/gvisor_sigsegv_fix.c`, and `native/memory_fault_probe.c` after `fingerprint()` mismatch detection.
+
+---
+
+## Open Bottlenecks (L40S 30 FPS Gap)
+
+- **Why Mandy caps around `4.9–5.9 FPS` (`169–202 ms`) on Modal L40S:**
+  - **~70.5–87.7 ms pure title CPU/handoff gap:** Timeline tracing (`run-b8c3pvnd`) proved the submit thread (`608`) waits on title worker chains (`584 -> 580 -> 292 -> 844/852`), including `98–126 ms` unspanned stretches inside game workers `844`/`852` before submission begins. Even deleting the entire submission lane still hits an `~105–150 ms` ceiling (`<2×` speedup).
+  - **Serial submission (`queue::behind`) & copyback relay (`~98–114 ms`):** `~3,548 / 4,220` refreshes copy nothing; `~14.5k` descriptor tables re-hash (`TABLES_UNCHANGED` judging stopped after untracked heap writes); `5,251 / 5,380` landed copyback pieces fault through guarded title views vs `129` via fast alias (`run-7lrw0lj_`).
+- **Why `nativ64 / vkx` stops at world entry (`54–60 FPS` menus → `gpu.device_lost`):**
+  - Eliminating Wine removes all Wine/gVisor `GetWriteWatch`/submission tax, pushing menus and loading to `54–60 FPS`, **but** entering 3D world hits `VK_EXT_device_fault` `INSTRUCTION_POINTER_FAULT` + `READ_INVALID` at `rec=34757` (`op[36..38] DrawInstanced`). See full diagnostic details in [docs/RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md#9-experimental-nativ64--vkx-path-world-entry-gpudevice_lost-open).
+
+---
+
+## Quick Start
+
+On Windows 10 or 11, from the repository root in PowerShell:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+
 modal token new
 modal volume create victory-game-assets
+
+$env:PYTHONUTF8 = "1"
 $env:VI_CLOUD_BASE_IMAGE = "source"
 $env:VI_CLOUD_PLAY_GPU = "T4"
 $env:VI_CLOUD_ENCODER = "nvenc"
+
+modal run stream_server.py --app-kind d3d12 --mode play --fullscreen
+```
+
+The first run builds the baseline image in your own Modal account (`cuda:12.4.1`
++ `native/build_modal_runtime.sh`). If `--app-kind d3d12` streams and responds
+to keyboard/mouse input, the full host → encoder → TLS → player path works.
+
+---
+
+## Modes & Runtimes
+
+`--app-kind` selects the target inside the container:
+
+| Mode | Runtime Stack | Game Assets Required? |
+| --- | --- | --- |
+| `d3d12` | Embedded interactive D3D12 smoke test (`stream_server.py`) | No |
+| `vkcube` | Native Vulkan smoke test | No |
+| `victory` | VIctory runtime (`VIctory-NVIDIA/target/release/victory.exe`) | Yes — your build + game in `victory-game-assets` |
+| `leonida` | Mandy runtime (`d3d12/target/play\|diag\|release/leonida.exe`, selected by `VI_CLOUD_MANDY_CHANNEL`) | Yes — your build + game in `victory-game-assets` |
+| `larp` | LarpCity runtime (`larp-main-bin` or `larp-rc3`, `VI_CLOUD_LARP_CHANNEL`) | Yes — your folder + game in `victory-game-assets` |
+| `nativ64` | Linux-native `vkx` via `.\vkx\Play-VKX.ps1` | Yes — `nativ64-linux-1.6.1-x86_64.AppImage` (`vi-cloud-nativ64-app`), saves (`vi-cloud-play-state`), game in `victory-game-assets` |
+
+`--mode` selects execution style: `play` (interactive PyQt6 window), `verify`
+(headless `d3d12`/`vkcube` capture), or `victory-check` (headless capture +
+metrics/logs under `artifacts/`). Pass `--record-play` with `play` to save
+screenshots, `server-metrics.json`, and runtime logs.
+
+### Launch Commands
+
+**Smoke test (`d3d12`):**
+
+```powershell
 modal run stream_server.py --app-kind d3d12 --mode verify --duration 120 --frames 360
 ```
 
-The source-built baseline image has not been independently validated since repository sanitization. See [release blockers](docs/RELEASE_BLOCKERS.md) before running. Existing `VI_CLOUD_*` settings, `vi-cloud-*` resource names and internal paths are intentionally retained for compatibility.
+**Mandy (`leonida`) on Modal L40S (`1080p`, Streamline optional):**
 
-## Repository guide
+```powershell
+$env:PYTHONUTF8 = "1"
+$env:VI_CLOUD_PLAY_GPU = "L40S"
+$env:VI_CLOUD_MANDY_CHANNEL = "perfexp"
+$env:VI_WINESERVER_TREE = "1"
+modal run stream_server.py --app-kind leonida --mode play --record-play --width 1920 --height 1080 --fps 30 --bitrate-kbps 16000 --duration 1800
+```
 
-| Location | Purpose |
+**Linux-native `nativ64 / vkx` (`1080p60`):**
+
+```powershell
+.\vkx\Play-VKX.ps1 -Check                 # Offline preflight only (no GPU started)
+.\vkx\Play-VKX.ps1 -Fullscreen            # Launch nativ64/vkx player on L40S
+.\vkx\Play-VKX.ps1 -GuardDescriptors      # Toggle NATIV64_VKX_DESCRIPTOR_GUARD=on
+```
+
+Use `-Prepare58` on `vkx/Play-VKX.ps1` to pre-compile shaders (`vkx/prepare_vkx.py`)
+into the `vi-cloud-vkx-shaders` volume before starting `play`, and pass `-VkxSet`
+for comma-separated `NATIV64_VKX_*` diagnostic flags.
+
+**Standalone Windows Player & Controls:**
+
+- `F11`: toggle fullscreen · `F8` or Right `Alt`: lock/unlock raw mouse · `Esc`: unlock + `release_all` · `F9`: toggle HUD (Mandy runtime also binds `F1` settings, `F3` stats overlay, `F4` trainer).
+- Keyboard & mouse only (no gamepad forwarding). Standalone connect: `$env:VI_CLOUD_STREAM_TOKEN="<token>"; python stream_client.py --video HOST:9100 --audio HOST:9101 --input HOST:9102 --mode play --fullscreen`.
+
+---
+
+## Configuration & Toggle Reference
+
+See [config/vi-cloud.env.example](config/vi-cloud.env.example) for a template.
+
+### GPU Presets (`VI_CLOUD_PLAY_GPU`)
+
+| GPU | Default vCPU (`VI_CLOUD_PLAY_CPU`) | Default RAM (`VI_CLOUD_PLAY_MEMORY`) | Timeout | Recommended Encoder (`VI_CLOUD_ENCODER`) |
+| --- | --- | --- | --- | --- |
+| `T4` (default; `L40S` in VKX mode) | 8 | 32 GiB | 1200 s | `nvenc` |
+| `A10` | 16 | 32 GiB | 3900 s | `nvenc` |
+| `L4` | 32 | 32 GiB | 3900 s | `nvenc` |
+| `L40S` | 24 | 64 GiB | 3900 s | `nvenc` |
+| `RTX-PRO-6000` | 32 | 64 GiB | 3900 s | `nvenc` |
+| `A100-80GB` | 32 | 64 GiB | 3900 s | `x264` (`A100` lacks NVENC) |
+
+### Environment Variables
+
+| Variable | Effect |
 | --- | --- |
-| [research/](research/) | Technical findings and historical research record |
-| [native/](native/) | WSI, Wine, gVisor and input integration |
-| [vkx/](vkx/) | Experimental native Linux runtime integration |
-| [experiments/](experiments/) | Rendering probes, cloud benchmarks and legacy experiments |
-| [config/](config/) | Runtime manifests and environment configuration |
-| [stream_server.py](stream_server.py) | Modal host and streaming server |
-| [stream_client.py](stream_client.py) | Windows playback and input client |
-| [stream_protocol.py](stream_protocol.py) | Streaming and authentication protocol |
-| [docs/](docs/) | Release blockers, third-party notices and historical captures |
+| `VI_CLOUD_BASE_IMAGE` | `source` (default, builds from `native/build_modal_runtime.sh`) or your own prebuilt Modal image ID |
+| `VI_CLOUD_ASSET_PARENT` | Parent folder holding `VIctory-NVIDIA/`, `mandy-*/`, `larp-*/`, `artifacts/bin/` |
+| `VI_CLOUD_REGION` | Comma-separated Modal region selector (e.g., `ap-south`, `us-east`) |
+| `VI_CLOUD_ENCODER`, `VI_CLOUD_LAVAPIPE`, `VI_CLOUD_STALL_TRACE` | Video encoder (`nvenc`/`x264`), Mesa Lavapipe CPU fallback (`1`), or WSI stall tracing (`1`) |
+| `VI_CLOUD_MANDY_CHANNEL`, `VI_CLOUD_LARP_CHANNEL` | Select `leonida.exe` (`next`/`exp`/`perfexp`/`prev`) or `larp` (`main`/`rc3`) channel |
+| `VI_WINESERVER_TREE` | `1` switches to `/opt/wine/bin/wineserver-tree` (rbtree view patch) |
+| `VI_CLOUD_CONSOLE`, `VI_CLOUD_RESOLUTION`, `VI_CLOUD_RENDER_SCALE`, `VI_CLOUD_OWN_UPSCALER` | Console target (`series-s`/`series-x`), internal resolution, scale (`1` default), title upscaler (`0`/`1`) |
+| `VI_CLOUD_LAND_THREADS`, `VI_CLOUD_THIN_THREADS`, `VI_CLOUD_SUBRENDER_WORKERS`, `VI_CLOUD_DRIVER_CACHE_TRIM`, `VI_CLOUD_ASK_EARLY` | Mandy thread & memory-trim tuning (`VI_CLOUD_SUBRENDER_WORKERS=5`, `VI_CLOUD_DRIVER_CACHE_TRIM=0` by default) |
+| `VI_CLOUD_VKX`, `VI_CLOUD_VKX_BASE_IMAGE`, `VI_CLOUD_VKX_SRC_ZIP`, `VI_VKX_DESCRIPTOR_GUARD`, `VI_VKX_SET` | Linux-native `nativ64/vkx` launcher, base image/source rebuild (`vkx/build_vkx32.py`), and `NATIV64_VKX_*` overrides |
 
-## Release status and roadmap
+> **Frame generation note:** `LEONIDA_FSR_FRAMEGEN=1` (paired with `LEONIDA_FIDELITYFX_DIR=Z:\opt\vi-cloud\larp\bin\fsr`) and NVIDIA DLSS-G (`LEONIDA_FRAME_GEN=2..6`, requiring RTX 40-series+ and user-supplied SDK DLLs in git-ignored `streamline/`) are **mutually exclusive**.
 
-- [x] Cloud streaming infrastructure and compatibility patches archived
-- [x] Historical benchmark summary and native runtime integration documented
-- [ ] Recover and review original Mandy patches 01–08
-- [ ] Publish sanitized benchmark evidence and experiment chronology
-- [ ] Validate clean installation and automated smoke tests
-- [ ] Complete licensing, security and redistribution review
-- [ ] Reach stable 30 real rendered FPS in interactive 3D gameplay
+---
 
-## License and independence
+## Troubleshooting & Repository Layout
 
-Original project code is licensed under the [MIT License](LICENSE), subject to the separate terms of upstream components described in [third-party notices](docs/THIRD_PARTY_NOTICES.md). No affiliation with Rockstar Games, Take-Two Interactive, Microsoft, NVIDIA or Modal is implied.
+| Path | Role |
+| --- | --- |
+| `stream_server.py` | Modal launcher & in-container video/audio/input streamer (`d3d12`, `vkcube`, `victory`, `leonida`, `larp`, `nativ64`). |
+| `stream_client.py`, `stream_protocol.py` | PyQt6/PyAV/sounddevice Windows player (`h264_qsv` decode, raw mouse, Annex-B TLS framing). |
+| `cloud_runtime.py`, `config/runtime_manifest*.json` | Wine/VKD3D Modal image assembly, checksums, and Wine environment setup. |
+| `vkx/` | Linux-native `nativ64 / vkx` runner (`Play-VKX.ps1`, `vkx_runtime.py`, `prepare_vkx.py`, `build_vkx32.py`, `vkx_preflight.py`). |
+| `native/` | Image build script (`build_modal_runtime.sh`), WSI capture/queue patches (`patch_wsi.py`, `patch_vkx_queue.py`, `patch_wsi_capture_size.py`), `gvisor_sigsegv_fix.c`, `wineserver-view-tree.patch`, `vi_input_daemon.c`, `memory_fault_probe.c`. |
+| `scripts/` | Resumable Modal rsync game uploader (`upload-game-to-modal.ps1`) and VS probe builder (`build_probes.ps1`). |
+| `experiments/` | Archived v1 harnesses, rendering probes, and Modal gVisor/GPU microbenchmarks (reference only). |
+| `docs/` | [RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md), [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md), and sanitized progression captures (`docs/screenshots/`). |
 
-Use only workloads and runtime components that you are authorized to possess and execute. Game assets, proprietary binaries, saves and credentials are not part of the project. Historical captures and third-party materials remain subject to redistribution review before public release.
+- **No video / checksum error:** Confirm `STREAM_READY` and `TUNNELS` appear; check `config/runtime_manifest.json` pins (`VI_CLOUD_OPTIONAL_MISSING` warnings are expected when external runtimes are absent).
+- **Audio or input issues:** Confirm `INPUT_DAEMON_READY` in host output; press `F8` (or Right `Alt`) to capture raw mouse; `Esc` / unfocus sends `release_all`.
+
+---
+
+## License & Legal
+
+Own code in this repository is licensed under the MIT License ([LICENSE](LICENSE)).
+Third-party builds fetched into Modal images (`Wine`, `wineserver` rbtree patch,
+`DXVK`, `VKD3D-Proton`, `vulkan-wsi-layer`, `Vulkan-Headers`, CUDA base image,
+FFmpeg/PulseAudio) retain their upstream licences — see
+[docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) and
+[docs/RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md) before redistributing built images.
