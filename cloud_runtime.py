@@ -19,7 +19,15 @@ import modal
 
 ROOT = Path(__file__).resolve().parent
 ASSET_PARENT = Path(os.environ.get("VI_CLOUD_ASSET_PARENT", ROOT.parent))
-MANIFEST_PATH = (ROOT / os.environ.get("VI_CLOUD_MANIFEST", "runtime_manifest.json")) if modal.is_local() else Path("/root/runtime_manifest.json")
+def resolve_manifest_path(root: Path) -> Path:
+    configured = os.environ.get("VI_CLOUD_MANIFEST", "config/runtime_manifest.json").strip() or "config/runtime_manifest.json"
+    for candidate in (root / configured, root / "config" / configured, root / Path(configured).name):
+        if candidate.is_file():
+            return candidate
+    return root / configured
+
+
+MANIFEST_PATH = resolve_manifest_path(ROOT) if modal.is_local() else Path("/root/runtime_manifest.json")
 MANIFEST = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 REMOTE_BIN = "/opt/vi-cloud/bin"
 PROBE_DLL = "VIctory-NVIDIA/tests/fixtures/hle-probe/target/debug/hle_probe.dll"

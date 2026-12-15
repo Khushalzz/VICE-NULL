@@ -3,10 +3,15 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
 import modal
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 app = modal.App("vi-cloud-vkx32-build")
 SRC_ZIP = os.environ.get("VI_CLOUD_VKX_SRC_ZIP", "")

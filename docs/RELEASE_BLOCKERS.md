@@ -27,7 +27,7 @@ This repository's own streaming/launcher code is under the MIT License (`LICENSE
 
 ## 3. Pinned binaries with no source or build instructions here
 
-`cloud_runtime.py` pins these files by SHA-256 in `runtime_manifest.json`
+`cloud_runtime.py` pins these files by SHA-256 in `config/runtime_manifest.json`
 when they are present. Missing files are now skipped with a warning, so the
 `d3d12` and `vkcube` smoke modes can start without them, but the modes that
 need them cannot run until you supply your own builds:
@@ -60,7 +60,7 @@ internal tree, but it was not re-run on Modal while preparing this copy
 (launching jobs was out of scope). The first `d3d12` smoke run in your own
 account is the validation step. If it fails, fall back to building the same
 image from `native/build_modal_runtime.sh` characteristics and pin your own
-image ID with `VI_CLOUD_BASE_IMAGE` or `runtime_manifest.example.json`.
+image ID with `VI_CLOUD_BASE_IMAGE` or `config/runtime_manifest.example.json`.
 
 ## 5. Validation gaps carried over from the internal tree
 
@@ -104,6 +104,6 @@ against it as-is.
 
 ## 9. Experimental `nativ64` / `vkx` path (world-entry `gpu.device_lost` open)
 
-- Requires a user-supplied `nativ64-linux-1.6.1-x86_64.AppImage` placed in the `vi-cloud-nativ64-app` Modal volume (never committed). Optional `build_vkx32.py` rebuilds additionally require setting `VI_CLOUD_VKX_SRC_ZIP` to your local `linux-native` source archive.
+- Requires a user-supplied `nativ64-linux-1.6.1-x86_64.AppImage` placed in the `vi-cloud-nativ64-app` Modal volume (never committed). Optional `vkx/build_vkx32.py` rebuilds additionally require setting `VI_CLOUD_VKX_SRC_ZIP` to your local `linux-native` source archive.
 - `native/patch_vkx_queue.py`, `WSI_VKX_PRESENT_QUEUE=1`, and `WSI_BYPASS_X11=1` fix WSI/submitter queue contention: Modal L40S sessions stream menus and loading cleanly at **54–60 FPS** (`run-ztsn_ugr` completed cleanly through frame `f31671`, `57.98 fps` reported at exit).
-- **Open blocker entering 3D gameplay:** two recorded L40S sessions (`run-0p238lo_` at `f4031` and `run-10ndsio2` at `f8790`) failed on world entry with `gpu.device_lost` (`exit 1`) inside `vkQueueSubmit2` at `rec=34757` (`op[36..38] DrawInstanced`). `VK_EXT_device_fault` reported `INSTRUCTION_POINTER_FAULT` plus `READ_INVALID` on an unmapped device VA (`0x685850000` in `run-0p238lo_`, `0x67a980000` in `run-10ndsio2`; `va_history` had `0 ranges` ever reported over the faulting page), `root_table[0] desc[0] BUF` reported a past-view's-end offset, streaming-arena `IMG` views showed `arena_dev=0x0`, and logs accumulated `gpu.null_address_view` (`20,839` / `21,565`) and `gpu.null_table_push` (`14,372` / `28,513`) counts under `NATIV64_VKX_DESCRIPTOR_GUARD=off`. Leave this open until isolated in `vkx-native`; `Play-VKX.ps1` exposes `-GuardDescriptors` and `-VkxSet` for diagnostic toggles without code edits.
+- **Open blocker entering 3D gameplay:** two recorded L40S sessions (`run-0p238lo_` at `f4031` and `run-10ndsio2` at `f8790`) failed on world entry with `gpu.device_lost` (`exit 1`) inside `vkQueueSubmit2` at `rec=34757` (`op[36..38] DrawInstanced`). `VK_EXT_device_fault` reported `INSTRUCTION_POINTER_FAULT` plus `READ_INVALID` on an unmapped device VA (`0x685850000` in `run-0p238lo_`, `0x67a980000` in `run-10ndsio2`; `va_history` had `0 ranges` ever reported over the faulting page), `root_table[0] desc[0] BUF` reported a past-view's-end offset, streaming-arena `IMG` views showed `arena_dev=0x0`, and logs accumulated `gpu.null_address_view` (`20,839` / `21,565`) and `gpu.null_table_push` (`14,372` / `28,513`) counts under `NATIV64_VKX_DESCRIPTOR_GUARD=off`. Leave this open until isolated in `vkx-native`; `vkx/Play-VKX.ps1` exposes `-GuardDescriptors` and `-VkxSet` for diagnostic toggles without code edits.

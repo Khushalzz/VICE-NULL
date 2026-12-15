@@ -5,10 +5,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
 import modal
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 BASE_IMAGE_OVERRIDE = (
     os.environ.get("VI_CLOUD_VKX_BASE_IMAGE")
@@ -55,7 +60,7 @@ def build_image():
         base = base_image()
     if not modal.is_local():
         return base
-    native = Path(__file__).parent / "native"
+    native = REPO_ROOT / "native"
     return (base.apt_install("pulseaudio", "pulseaudio-utils", "libxtst-dev", "xdotool", "openbox")
             .add_local_file(native / "patch_vkx_queue.py", "/tmp/queue_patch.py", copy=True)
             .add_local_file(native / "patch_wsi_capture_size.py", "/tmp/size_patch.py", copy=True)

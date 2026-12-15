@@ -14,10 +14,15 @@ import tempfile
 import threading
 import time
 import zipfile
+import sys
 import modal
 
+ROOT = Path(__file__).resolve().parent
 VKX_MODE = os.environ.get("VI_CLOUD_VKX") == "1"
 if VKX_MODE:
+    vkx_dir = str(ROOT / "vkx")
+    if vkx_dir not in sys.path:
+        sys.path.insert(0, vkx_dir)
     from vkx_runtime import NativeSession, build_image, BASE
     image = build_image()
 else:
@@ -606,7 +611,7 @@ def run_stream_server(
 ):
     target = game_executable(game_path) if app_kind in ("victory", "leonida", "larp", "nativ64") else None
     if VKX_MODE != (app_kind == "nativ64"):
-        raise ValueError("Use Play-VKX.ps1 for nativ64")
+        raise ValueError(r"Use .\vkx\Play-VKX.ps1 for nativ64")
     if VKX_MODE:
         RUNTIME.mkdir(parents=True, exist_ok=True)
     else:
@@ -1443,7 +1448,7 @@ def main(
     import stream_client
 
     if VKX_MODE != (app_kind == "nativ64"):
-        raise ValueError("Use Play-VKX.ps1 or set VI_CLOUD_VKX=1 with --app-kind nativ64")
+        raise ValueError(r"Use .\vkx\Play-VKX.ps1 or set VI_CLOUD_VKX=1 with --app-kind nativ64")
     if VKX_MODE:
         if mode != "play" or (width or 1920, height or 1080, fps or 60) != (1920, 1080, 60):
             raise ValueError("Native player requires play mode at 1920x1080 and 60 FPS")

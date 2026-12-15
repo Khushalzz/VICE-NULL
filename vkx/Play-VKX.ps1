@@ -29,21 +29,22 @@ $settings = @{
     VI_CLOUD_LAVAPIPE = "0"
 }
 $previous = @{}
-Push-Location -LiteralPath $PSScriptRoot
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location -LiteralPath $repoRoot
 try {
     foreach ($name in $settings.Keys) {
         $previous[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
         [Environment]::SetEnvironmentVariable($name, $settings[$name], "Process")
     }
     $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
-    $preflightArgs = @("vkx_preflight.py")
+    $preflightArgs = @("vkx/vkx_preflight.py")
     if (-not $Check) { $preflightArgs += "--online" }
     & $python @preflightArgs
     if ($LASTEXITCODE -ne 0) { throw "VKX preflight failed. No GPU started." }
     if ($Prepare58) {
         Write-Host "Prepare with 58 threads on 60 CPUs, then start lazy play."
         if ($Check) {
-            & $python -m modal run @profileArgs prepare_vkx.py::compile_shaders --help
+            & $python -m modal run @profileArgs vkx/prepare_vkx.py::compile_shaders --help
             if ($LASTEXITCODE -ne 0) { throw "Prepare command check failed." }
             return
         }
@@ -52,7 +53,7 @@ try {
         if (($active | ConvertFrom-Json) | Where-Object { $_.app_name -in "vi-cloud-vkx-prepare","vi-cloud-v2" }) {
             throw "An existing prepare or player is running. Wait for it to finish before starting another."
         }
-        & $python -u -m modal run @profileArgs prepare_vkx.py::compile_shaders
+        & $python -u -m modal run @profileArgs vkx/prepare_vkx.py::compile_shaders
         if ($LASTEXITCODE -ne 0) { throw "Preparation did not finish. Player was not started." }
     }
     if ($Check) { return }

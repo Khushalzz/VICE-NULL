@@ -12,7 +12,8 @@ import modal
 
 
 HERE = Path(__file__).resolve().parent
-PIN = json.loads((HERE.parent / "runtime_manifest.json").read_text()) if modal.is_local() else {}
+_mp = HERE.parents[1] / "config" / "runtime_manifest.json"
+PIN = json.loads(_mp.read_text()) if modal.is_local() and _mp.is_file() else {}
 app = modal.App("vi-cloud-readback-probe")
 image = modal.Image.from_id(PIN.get("baseline_image", "im-REPLACE-WITH-YOUR-IMAGE-ID"))
 if modal.is_local():

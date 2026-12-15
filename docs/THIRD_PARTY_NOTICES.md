@@ -12,7 +12,7 @@ licence grant for VI-Cloud itself (see `RELEASE_BLOCKERS.md` item 1).
 | --- | --- | --- |
 | NVIDIA CUDA base image | `nvidia/cuda:12.4.1-base-ubuntu22.04` in `cloud_runtime.py` | Docker Hub `nvidia/cuda` (NVIDIA container image terms apply in your account) |
 | Vulkan-Headers | commit `d277a0a3cda9c682708c93279f0c72cd6b0ae3f3` | `github.com/KhronosGroup/Vulkan-Headers` |
-| vulkan-wsi-layer | commit `cb898f876f39622700c3435b99006c2a99932913` (also `wsi_commit` in `runtime_manifest.json`), then patched by `native/patch_wsi.py` and `native/patch_wsi_capture_size.py` | `github.com/ginkage/vulkan-wsi-layer` |
+| vulkan-wsi-layer | commit `cb898f876f39622700c3435b99006c2a99932913` (also `wsi_commit` in `config/runtime_manifest.json`), then patched by `native/patch_wsi.py` and `native/patch_wsi_capture_size.py` | `github.com/ginkage/vulkan-wsi-layer` |
 | Wine (Proton build) | `proton-11.0-3` | `github.com/Kron4ek/Wine-Builds` release asset |
 | DXVK | `3.2` | `github.com/doitsujin/dxvk` release asset |
 | llvm-mingw (UCRT) | `20260908` | `github.com/mstorsjo/llvm-mingw` release asset |

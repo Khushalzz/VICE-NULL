@@ -8,9 +8,11 @@ import tempfile
 import modal
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = ROOT.parent
 app = modal.App("vi-cloud-reverse-allocation")
 if modal.is_local():
-    manifest = json.loads((ROOT / "runtime_manifest.json").read_text())
+    manifest_path = next((p for p in (REPO_ROOT / "config/runtime_manifest.json", ROOT / "runtime_manifest.json") if p.is_file()), None)
+    manifest = json.loads(manifest_path.read_text()) if manifest_path else {}
     image = modal.Image.from_id(manifest["baseline_image"]).add_local_file(
         ROOT / "native/reverse_allocation.cpp", "/tmp/reverse_allocation.cpp"
     )

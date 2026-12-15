@@ -50,6 +50,18 @@ FSR Frame Generation and DLSS-G only multiply displayed frames.
 | **`A100-80GB`** (`32 vCPU`, `libx264`) | SM 8.0 mesh probe passed; Mandy compiled `144.2 MB` cold shader cache (`171.15` uncapped menu presents/s); no gameplay FPS artifact saved. Dual-GPU / NVLink does not accelerate Mandy's single-lane serial submitter. |
 | **`RTX-PRO-6000`** (Blackwell, driver `620.70.10`) | Supports `VK_EXT_mesh_shader` and DLSS-G, but Mandy hits `Graphics Exception: Class 0000cec0` (`Xid 13` MMU fault) / `100%` GPU hang on `first bind stage="mesh"`. |
 
+### Verified Progression Captures (`docs/screenshots/`)
+
+All captures below are direct decoded frames streamed from Modal L40S containers (metadata stripped, zero host desktop chrome):
+
+| Milestone | Streamed Capture | Observed Telemetry |
+| --- | --- | --- |
+| **1. VIctory (`victory`) 3D Boot** | ![VIctory 3D L40S](docs/screenshots/victory-3d-l40s.png) | **2.5 FPS** (`960×540`), opening scene (`41.2 min` session, `0` crashes before frame `7,091` after `clzero` write-fault fix) |
+| **2. Mandy (`leonida`) Baseline 3D** | ![Mandy baseline prison](docs/screenshots/mandy-baseline-3d-prison.png) | **3.4 FPS** (`291.7 ms` frame, `5,614` draws, `GPU BUSY 31.3 ms`, `IDLE BEHIND US 227.5 ms`) |
+| **3. Mandy (`perfexp` + `biggain`) 1080p** | ![Mandy 1080p waterfront](docs/screenshots/mandy-biggain-1080p-dock.png) | **5.4 FPS** (`185.1 ms`, `8,759` draws, `GPU busy 30.4 ms`, `VRAM 8.3 / 43.0 GB`, `Shaders ready`) |
+| **4. Mandy 1080p Outdoor Gameplay** | ![Mandy 1080p 6 FPS](docs/screenshots/mandy-1080p-6fps-street.png) | **6.0 FPS** (`167.0 ms`, `7,373` draws, `GPU busy 26.3 ms`, `VRAM 8.1 / 42.9 GB`) |
+| **5. `nativ64` / `vkx` Linux Native (`1080p60`)** | ![VKX 55 FPS 1080p](docs/screenshots/vkx-1080p-55fps-loading.png) | **55 FPS** (`18.2 ms`, `VRAM 5.09 / 43.7 GB`, `Shaders 1,128`, `L40S · 620.70.10`, menus & loading; world entry hits open `rec=34757` fault) |
+
 ---
 
 ## Architecture
@@ -199,7 +211,7 @@ to keyboard/mouse input, the full host → encoder → TLS → player path works
 | `victory` | VIctory runtime (`VIctory-NVIDIA/target/release/victory.exe`) | Yes — your build + game in `victory-game-assets` |
 | `leonida` | Mandy runtime (`d3d12/target/play\|diag\|release/leonida.exe`, selected by `VI_CLOUD_MANDY_CHANNEL`) | Yes — your build + game in `victory-game-assets` |
 | `larp` | LarpCity runtime (`larp-main-bin` or `larp-rc3`, `VI_CLOUD_LARP_CHANNEL`) | Yes — your folder + game in `victory-game-assets` |
-| `nativ64` | Linux-native `vkx` via `.\Play-VKX.ps1` | Yes — `nativ64-linux-1.6.1-x86_64.AppImage` (`vi-cloud-nativ64-app`), saves (`vi-cloud-play-state`), game in `victory-game-assets` |
+| `nativ64` | Linux-native `vkx` via `.\vkx\Play-VKX.ps1` | Yes — `nativ64-linux-1.6.1-x86_64.AppImage` (`vi-cloud-nativ64-app`), saves (`vi-cloud-play-state`), game in `victory-game-assets` |
 
 `--mode` selects execution style: `play` (interactive PyQt6 window), `verify`
 (headless `d3d12`/`vkcube` capture), or `victory-check` (headless capture +
@@ -227,12 +239,12 @@ modal run stream_server.py --app-kind leonida --mode play --record-play --width 
 **Linux-native `nativ64 / vkx` (`1080p60`):**
 
 ```powershell
-.\Play-VKX.ps1 -Check                 # Offline preflight only (no GPU started)
-.\Play-VKX.ps1 -Fullscreen            # Launch nativ64/vkx player on L40S
-.\Play-VKX.ps1 -GuardDescriptors      # Toggle NATIV64_VKX_DESCRIPTOR_GUARD=on
+.\vkx\Play-VKX.ps1 -Check                 # Offline preflight only (no GPU started)
+.\vkx\Play-VKX.ps1 -Fullscreen            # Launch nativ64/vkx player on L40S
+.\vkx\Play-VKX.ps1 -GuardDescriptors      # Toggle NATIV64_VKX_DESCRIPTOR_GUARD=on
 ```
 
-Use `-Prepare58` on `Play-VKX.ps1` to pre-compile shaders (`prepare_vkx.py`)
+Use `-Prepare58` on `vkx/Play-VKX.ps1` to pre-compile shaders (`vkx/prepare_vkx.py`)
 into the `vi-cloud-vkx-shaders` volume before starting `play`, and pass `-VkxSet`
 for comma-separated `NATIV64_VKX_*` diagnostic flags.
 
@@ -270,7 +282,7 @@ See [config/vi-cloud.env.example](config/vi-cloud.env.example) for a template.
 | `VI_WINESERVER_TREE` | `1` switches to `/opt/wine/bin/wineserver-tree` (rbtree view patch) |
 | `VI_CLOUD_CONSOLE`, `VI_CLOUD_RESOLUTION`, `VI_CLOUD_RENDER_SCALE`, `VI_CLOUD_OWN_UPSCALER` | Console target (`series-s`/`series-x`), internal resolution, scale (`1` default), title upscaler (`0`/`1`) |
 | `VI_CLOUD_LAND_THREADS`, `VI_CLOUD_THIN_THREADS`, `VI_CLOUD_SUBRENDER_WORKERS`, `VI_CLOUD_DRIVER_CACHE_TRIM`, `VI_CLOUD_ASK_EARLY` | Mandy thread & memory-trim tuning (`VI_CLOUD_SUBRENDER_WORKERS=5`, `VI_CLOUD_DRIVER_CACHE_TRIM=0` by default) |
-| `VI_CLOUD_VKX`, `VI_CLOUD_VKX_BASE_IMAGE`, `VI_CLOUD_VKX_SRC_ZIP`, `VI_VKX_DESCRIPTOR_GUARD`, `VI_VKX_SET` | Linux-native `nativ64/vkx` launcher, base image/source rebuild (`build_vkx32.py`), and `NATIV64_VKX_*` overrides |
+| `VI_CLOUD_VKX`, `VI_CLOUD_VKX_BASE_IMAGE`, `VI_CLOUD_VKX_SRC_ZIP`, `VI_VKX_DESCRIPTOR_GUARD`, `VI_VKX_SET` | Linux-native `nativ64/vkx` launcher, base image/source rebuild (`vkx/build_vkx32.py`), and `NATIV64_VKX_*` overrides |
 
 > **Frame generation note:** `LEONIDA_FSR_FRAMEGEN=1` (paired with `LEONIDA_FIDELITYFX_DIR=Z:\opt\vi-cloud\larp\bin\fsr`) and NVIDIA DLSS-G (`LEONIDA_FRAME_GEN=2..6`, requiring RTX 40-series+ and user-supplied SDK DLLs in git-ignored `streamline/`) are **mutually exclusive**.
 
@@ -282,15 +294,14 @@ See [config/vi-cloud.env.example](config/vi-cloud.env.example) for a template.
 | --- | --- |
 | `stream_server.py` | Modal launcher & in-container video/audio/input streamer (`d3d12`, `vkcube`, `victory`, `leonida`, `larp`, `nativ64`). |
 | `stream_client.py`, `stream_protocol.py` | PyQt6/PyAV/sounddevice Windows player (`h264_qsv` decode, raw mouse, Annex-B TLS framing). |
-| `cloud_runtime.py`, `runtime_manifest*.json` | Wine/VKD3D Modal image assembly, checksums, and Wine environment setup. |
-| `vkx_runtime.py`, `Play-VKX.ps1` | Linux-native `nativ64 / vkx` launcher, pipeline cache tar staging, and `NativeSession` lifecycle. |
-| `prepare_vkx.py`, `build_vkx32.py`, `vkx_preflight.py` | Optional `vkx` shader pre-compilation, source rebuilds (`VI_CLOUD_VKX_SRC_ZIP`), and offline/online preflight checks. |
+| `cloud_runtime.py`, `config/runtime_manifest*.json` | Wine/VKD3D Modal image assembly, checksums, and Wine environment setup. |
+| `vkx/` | Linux-native `nativ64 / vkx` runner (`Play-VKX.ps1`, `vkx_runtime.py`, `prepare_vkx.py`, `build_vkx32.py`, `vkx_preflight.py`). |
 | `native/` | Image build script (`build_modal_runtime.sh`), WSI capture/queue patches (`patch_wsi.py`, `patch_vkx_queue.py`, `patch_wsi_capture_size.py`), `gvisor_sigsegv_fix.c`, `wineserver-view-tree.patch`, `vi_input_daemon.c`, `memory_fault_probe.c`. |
 | `scripts/` | Resumable Modal rsync game uploader (`upload-game-to-modal.ps1`) and VS probe builder (`build_probes.ps1`). |
 | `experiments/` | Archived v1 harnesses, rendering probes, and Modal gVisor/GPU microbenchmarks (reference only). |
-| `docs/` | [RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md) (external asset gaps & open `vkx` fault details) and [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md). |
+| `docs/` | [RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md), [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md), and sanitized progression captures (`docs/screenshots/`). |
 
-- **No video / checksum error:** Confirm `STREAM_READY` and `TUNNELS` appear; check `runtime_manifest.json` pins (`VI_CLOUD_OPTIONAL_MISSING` warnings are expected when external runtimes are absent).
+- **No video / checksum error:** Confirm `STREAM_READY` and `TUNNELS` appear; check `config/runtime_manifest.json` pins (`VI_CLOUD_OPTIONAL_MISSING` warnings are expected when external runtimes are absent).
 - **Audio or input issues:** Confirm `INPUT_DAEMON_READY` in host output; press `F8` (or Right `Alt`) to capture raw mouse; `Esc` / unfocus sends `release_all`.
 
 ---

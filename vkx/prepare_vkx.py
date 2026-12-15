@@ -8,11 +8,18 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
 
 import modal
+
+VKX_DIR = Path(__file__).resolve().parent
+REPO_ROOT = VKX_DIR.parent
+for entry in (str(REPO_ROOT), str(VKX_DIR)):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
 
 from vkx_runtime import build_image, cache_archive, gpu_cache_prefix
 

@@ -11,7 +11,9 @@ from pathlib import Path
 import modal
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = json.loads((ROOT / "runtime_manifest.json").read_text()) if modal.is_local() else {}
+REPO_ROOT = ROOT.parent
+_mp = next((p for p in (REPO_ROOT / "config/runtime_manifest.json", ROOT / "runtime_manifest.json") if p.is_file()), None)
+PIN = json.loads(_mp.read_text()) if modal.is_local() and _mp else {}
 app = modal.App("vi-cloud-relay-batch")
 image = modal.Image.from_id(PIN.get("baseline_image", "im-REPLACE-WITH-YOUR-IMAGE-ID"))
 COMPILER_DLLS = ("d3dcompiler_47.dll", "dxcompiler.dll", "dxil.dll")

@@ -5,8 +5,15 @@ import importlib
 import io
 import os
 from pathlib import Path
+import sys
 import tempfile
 from unittest.mock import Mock, patch
+
+VKX_DIR = Path(__file__).resolve().parent
+REPO_ROOT = VKX_DIR.parent
+for entry in (str(REPO_ROOT), str(VKX_DIR)):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
 
 os.environ["VI_CLOUD_VKX"] = "1"
 import av
@@ -22,7 +29,7 @@ def check():
             "/vkx_cache", "/nativ64_app", "/tmp/vi_cloud_v2_game", "/game_assets"}:
         raise RuntimeError("Unexpected native GPU or volume configuration")
     for filename in ("patch_vkx_queue.py", "patch_wsi_capture_size.py", "vi_input_daemon.c"):
-        if not (Path(__file__).parent / "native" / filename).is_file():
+        if not (REPO_ROOT / "native" / filename).is_file():
             raise FileNotFoundError(filename)
     payload = "data/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v169/0"
     if save_slots([(payload, 322384)]) != ["SARC0015"]:

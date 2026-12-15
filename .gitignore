@@ -14,6 +14,7 @@ artifacts/
 # Captures, logs and runtime state
 *.log
 *.png
+!docs/screenshots/*.png
 *.jpg
 *.jpeg
 *.mp4
@@ -28,6 +29,7 @@ game_scarlett_master.exe
 # Local configuration (copy config/vi-cloud.env.example and fill in your own values)
 .env
 runtime_manifest.local.json
+config/runtime_manifest.local.json
 scripts/artifacts/
 
 # User-supplied NVIDIA Streamline SDK DLLs (own-use only, never commit)

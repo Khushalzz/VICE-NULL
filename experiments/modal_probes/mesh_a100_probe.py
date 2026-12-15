@@ -14,8 +14,8 @@ import modal
 
 HERE = Path(__file__).resolve().parent
 GT_ROOT = HERE.parent.parent
-MANIFEST_NAME = os.environ.get("VI_CLOUD_MANIFEST", "runtime_manifest.json")
-PIN = json.loads((HERE.parent / MANIFEST_NAME).read_text()) if modal.is_local() else {}
+MANIFEST_NAME = os.environ.get("VI_CLOUD_MANIFEST", "config/runtime_manifest.json")
+PIN = json.loads((GT_ROOT / MANIFEST_NAME).read_text()) if modal.is_local() and (GT_ROOT / MANIFEST_NAME).is_file() else {}
 app = modal.App("vi-cloud-mesh-a100-probe")
 image = modal.Image.from_id(PIN.get("baseline_image", "im-REPLACE-WITH-YOUR-IMAGE-ID"))
 if modal.is_local():
