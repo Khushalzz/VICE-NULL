@@ -150,45 +150,37 @@ All captures below are direct decoded frames streamed from Modal L40S containers
 
 ## Architecture
 
-`VICE//NULL` supports two fundamentally different translation stacks inside the
-same headless Modal container and TLS streaming pipeline:
+**Dual execution paths. Unified cloud delivery.**
 
-```mermaid
-flowchart LR
-    subgraph Client["Windows Client (stream_client.py)"]
-        DEC["PyAV H.264 Decoder<br/>h264_qsv -> sw h264"]
-        AUD["sounddevice<br/>48 kHz stereo PCM (80 ms cap)"]
-        INP["PyQt6 + Win32 RAWINPUT<br/>±4000/±2500 mouse + X11 keys"]
-    end
+VICE//NULL integrates two runtime approaches inside a headless Modal GPU container. The Windows-compatible route uses Wine/Proton and graphics API translation; the native Linux x86-64 route uses nativ64/VKX without Wine. Both reuse the project's presentation, frame capture, streaming and input infrastructure.
 
-    subgraph Modal["Modal 4.19.0-gVisor Container (stream_server.py)"]
-        direction TB
-        subgraph PathA["Track A: Windows Runtimes (leonida / victory / larp)"]
-            WIN["Wine Proton 11.0-3<br/>wineserver / wineserver-tree"]
-            SHIM["gvisor_sigsegv_fix.so<br/>(TRAP_x86_PAGEFLT + clzero/AVX write err)"]
-            VKD["VKD3D-Proton 3.2 + DXVK 3.2"]
-            WIN --- SHIM --- VKD
-        end
-        subgraph PathB["Track B: Linux Native (nativ64 / vkx)"]
-            NAT["nativ64-run + XMem<br/>(no Wine, memfd + wrgsbase)"]
-            VKX["vkx Vulkan 1.4 Renderer<br/>NATIV64_VKX_PROVEN_PATHS=on"]
-            NAT --- VKX
-        end
-        WSI["Patched vulkan-wsi-layer<br/>WSI_BYPASS_X11=1 + WSI_VKX_PRESENT_QUEUE=1"]
-        FF["FFmpeg (h264_nvenc ULL / libx264)"]
-        PA["PulseAudio vi_audio.monitor -> parec"]
-        XT["vi_input_daemon (XTest + XFlush)"]
-        VKD --> WSI
-        VKX --> WSI
-        WSI -->|"raw BGR0 FIFO"| FF
-    end
+### Execution architecture
 
-    INP -->|"TLS 9102 (TCP_NODELAY)"| XT
-    XT --> PathA
-    XT --> PathB
-    FF -->|"TLS 9100 (Annex-B IDR framed)"| DEC
-    PA -->|"TLS 9101"| AUD
-```
+![Two execution paths: Xbox Series workload to Mandy / Wine / VKD3D-Proton or native Linux nativ64 / VKX, then Vulkan GPU and shared WSI capture](docs/figures/execution-architecture.svg)
+
+**Path 01 — Windows runtime translation**
+
+`Xbox Series workload → Mandy / Leonida (or VIctory / LarpCity) → Wine / Proton + VKD3D-Proton / DXVK → Vulkan → NVIDIA GPU`
+
+Wine supplies Windows API and host services; VKD3D-Proton translates D3D12 graphics commands, while DXVK covers applicable older Direct3D APIs. They are complementary layers, not sequential graphics translators. The gVisor fault shim and optional wineserver backport address compatibility and synchronization overhead on this track.
+
+**Path 02 — Native Linux x86-64**
+
+`Xbox Series workload → nativ64-run / XMem → VKX → Vulkan → NVIDIA GPU`
+
+This route avoids Wine, VKD3D-Proton and DXVK. The native WSI acquire-queue modification improved historical menu/loading cadence to 54–60 FPS, but 3D world entry still encounters device loss. It is not a validated gameplay port.
+
+### Shared streaming and input architecture
+
+![Separate video, audio and input transport channels between Modal and the Windows client](docs/figures/cloud-delivery.svg)
+
+| Channel | Container → client / client → container |
+| --- | --- |
+| Video | Patched WSI → BGR0 FIFO → FFmpeg H.264 (NVENC / x264) → TLS :9100 → PyAV / Quick Sync or software decode |
+| Audio | PulseAudio monitor → parec → 48 kHz stereo PCM → TLS :9101 → sounddevice (80 ms buffer cap) |
+| Input | PyQt6 / Win32 RAWINPUT → TLS :9102 (TCP_NODELAY) → stream_server.py → persistent XTest daemon → active workload |
+
+The diagrams describe architectural relationships rather than a literal call stack. Audio and input are independent of the video encoding pipeline. See [cloud architecture and component map](docs/CLOUD_ARCHITECTURE.md) for source locations and validation boundaries.
 
 ### How Each Layer Solves a Modal Container Constraint
 
