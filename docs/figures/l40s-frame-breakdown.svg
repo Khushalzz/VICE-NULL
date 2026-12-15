@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="404" viewBox="0 0 960 404" role="img" aria-labelledby="title desc">
+<title id="title">L40S single-frame timing breakdown</title><desc id="desc">185 milliseconds total: 23.8 GPU busy, 70.5 title handoff during idle, 90.7 submission work during idle. GPU busy fraction 12.9 percent. Historical reported sample.</desc>
+<rect x="1" y="1" width="958" height="402" rx="14" fill="#101720" stroke="#344152"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="32" y="38" fill="#a6b4c4" font-size="15" font-weight="bold" letter-spacing="1.5">PERFORMANCE RESEARCH / FRAME TIMING</text>
+<text x="32" y="88" font-size="35" fill="#f4f7fa" font-weight="bold">185.0 ms</text><text x="32" y="113" font-size="16" fill="#b9c5d2">Total frame time · NVIDIA L40S</text>
+<text x="928" y="84" text-anchor="end" font-size="28" font-weight="bold" fill="#f4f7fa">12.9%</text><text x="928" y="110" text-anchor="end" font-size="16" fill="#b9c5d2">GPU busy fraction</text>
+<defs><clipPath id="bar"><rect x="32" y="140" width="896" height="44" rx="7"/></clipPath></defs>
+<g clip-path="url(#bar)"><rect x="32" y="140" width="115.2692" height="44" fill="#43b89a"/><rect x="147.2692" y="140" width="341.4487" height="44" fill="#6395d8"/><rect x="488.7179" y="140" width="439.2821" height="44" fill="#ab91d7"/></g>
+<g stroke="#8d9cae" stroke-width="1"><path d="M193.441 139V190" stroke-dasharray="3 3"/><path d="M32 188V194M928 188V194"/></g>
+<g fill="#a6b4c4" font-size="13"><text x="32" y="210">0 ms</text><text x="193.441" y="210" text-anchor="middle">33.3 ms / 30 FPS budget</text><text x="928" y="210" text-anchor="end">185 ms</text></g>
+<g font-size="17" fill="#e4eaf0">
+<rect x="32" y="232" width="12" height="12" rx="2" fill="#43b89a"/><text x="56" y="244">GPU execution</text><text x="928" y="244" text-anchor="end" font-weight="bold">23.8 ms</text>
+<rect x="32" y="263" width="12" height="12" rx="2" fill="#6395d8"/><text x="56" y="275">Title handoff during GPU idle</text><text x="928" y="275" text-anchor="end" font-weight="bold">70.5 ms</text>
+<rect x="32" y="294" width="12" height="12" rx="2" fill="#ab91d7"/><text x="56" y="306">Submission work during GPU idle</text><text x="928" y="306" text-anchor="end" font-weight="bold">90.7 ms</text>
+</g>
+<path d="M32 324H928" stroke="#344152"/>
+<text x="32" y="350" fill="#b9c5d2" font-size="15">GPU idle: 161.2 ms (87.1%) · Equivalent frame rate: 5.4 FPS</text>
+<text x="32" y="378" fill="#a6b4c4" font-size="13">Historical single-frame partition, not a chronological trace. Raw evidence pending recovery.</text>
+</g></svg>

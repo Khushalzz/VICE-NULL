@@ -42,6 +42,73 @@ integration — **no game executables, archives, keys, or proprietary DLLs**.
 
 ---
 
+## Research pillars
+
+| 01 / GTA VI compatibility | 02 / Cloud gaming | 03 / GPU & systems architecture |
+| :--- | :--- | :--- |
+| Console-runtime compatibility, Windows and native Linux execution paths, graphics API translation and fault diagnosis. | Headless GPU rendering, custom Vulkan presentation/capture, video and audio transport, low-latency playback and remote input. | CPU/GPU scheduling, DMA and ReBAR, memory coherence, page faults, synchronization and frame-time instrumentation. |
+| [Runtime comparison](docs/RUNTIME_COMPARISON.md) | [Cloud architecture](docs/CLOUD_ARCHITECTURE.md) | [GPU architecture research](docs/GPU_ARCHITECTURES.md) |
+
+This is an integration and experimental research project, not an independently authored GTA VI port. The external runtimes retain their own authorship. The project uses GTA VI as its flagship workload while investigating execution and performance constraints relevant to other graphics workloads.
+
+## Performance research showcase
+
+### Single-frame profiling — NVIDIA L40S
+
+![Frame-time breakdown: 185.0 ms total, 23.8 ms GPU busy, 70.5 ms title handoff, 90.7 ms submission work during GPU idle](docs/figures/l40s-frame-breakdown.svg)
+
+| Metric | Historical measured value |
+| --- | ---: |
+| Total frame time | 185.0 ms |
+| GPU busy | 23.8 ms |
+| GPU idle | 161.2 ms |
+| Title handoff during GPU idle | 70.5 ms |
+| Submission work during GPU idle | 90.7 ms |
+| GPU busy fraction | 12.9% |
+| Equivalent throughput for this frame | 5.4 FPS |
+
+The three colored segments partition the reported frame interval without double-counting. GPU execution alone corresponds to approximately 42 frames/s if that service time were sustained without other overhead; this is **not** measured gameplay throughput or a validated achievable target. At 30 FPS the entire frame budget is 33.3 ms. CPU-side work and synchronization dominated the measured frame, so a faster GPU by itself would not resolve this observation.
+
+### Memory research — reducing redundant copyback
+
+![Reported copy_mapped total across ten frames fell from 771 ms to 152 ms after changed-page texture writeback](docs/figures/copyback-reduction.svg)
+
+Changed-page writeback reduced the reported ten-frame cumulative copy_mapped time by **80.3%** (5.07× less time in that measured operation). This is not an end-to-end FPS improvement. Other experiments investigate GPU DMA, mapped VRAM, cached system RAM, page guards and producer/consumer synchronization.
+
+> Evidence status: these are historical project-reported measurements. The 185.0 ms timeline is a distinct profiling sample, not the 185.1 ms screenshot row below. Raw traces and controlled repeat runs are pending recovery. No new runtime or GPU measurements were performed for these figures.
+
+[Performance research](docs/PERFORMANCE_RESEARCH.md) · [Memory research](docs/MEMORY_RESEARCH.md) · [Optimization history](docs/OPTIMIZATION_HISTORY.md)
+
+### Hardware coverage
+
+| Hardware | Research focus / evidence |
+| --- | --- |
+| NVIDIA T4 · Turing | Headless rendering, early runtime bring-up and fault diagnosis. |
+| NVIDIA A10 · Ampere | Mapped VRAM, menu/loading observations and memory placement. |
+| NVIDIA A100 · Ampere | Mesh/compute probe, shader-cache build and CPU encoding trial; no saved gameplay FPS artifact. |
+| NVIDIA L4 · Ada | Compatibility and opening-scene bring-up. |
+| NVIDIA L40S · Ada | Main gameplay, CPU/GPU timeline, memory and presentation experiments. |
+| NVIDIA H100 · Hopper | Short reported experimental allocation; primary trace pending recovery. |
+| NVIDIA RTX PRO 6000 · Blackwell | Reported mesh-path GPU fault; not a general verdict on hardware capabilities. |
+| Intel UHD 630 | Local Quick Sync client decoding context; not a successful local GTA VI renderer. |
+| Intel Xeon / AMD EPYC | Host CPU placement, guarded-memory faults and synchronization. |
+
+[Detailed hardware matrix and limitations](docs/GPU_ARCHITECTURES.md)
+
+### Runtime coverage
+
+| External runtime | Historical outcome |
+| --- | --- |
+| VIctory | Reached live 3D on L40S. |
+| Mandy / Leonida | Reached live 3D; extensive submission and memory profiling. |
+| LarpCity | Loading/cache improvements; world transition remained blocked. |
+| nativ64 / VKX | 54–60 FPS menus/loading after WSI queue change; world-entry device loss unresolved. |
+| AME | Source-level investigation and host capability probe; no validated gameplay run. |
+
+[Compare runtime paths and current blockers](docs/RUNTIME_COMPARISON.md)
+
+---
+
 ## Measured GTA VI Results Across Runtimes & GPUs
 
 All gameplay runs below targeted Xbox Series S assets
