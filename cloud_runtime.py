@@ -1,4 +1,4 @@
-"""Isolated runtime helpers for client_v2 (read-only over baseline image and parent binaries).
+"""Isolated runtime helpers for VI-Cloud (read-only over baseline image and parent binaries).
 
 Public-copy adaptations (see README.md): the baseline image can be built
 from source in your own Modal account (``VI_CLOUD_BASE_IMAGE=source``, the
@@ -103,8 +103,13 @@ def local_image():
             "WINEPREFIX=/opt/wineprefix /opt/wine/bin/wineserver -w || true",
         )
     if os.environ.get("VI_CLOUD_STALL_TRACE") == "1":
+        trace_patch = ROOT / "patch_wsi_stall_trace.py"
+        if not trace_patch.is_file():
+            raise FileNotFoundError(
+                "VI_CLOUD_STALL_TRACE=1 requested, but optional patch_wsi_stall_trace.py is not present in the repository root."
+            )
         runtime = runtime.add_local_file(
-            ROOT / "patch_wsi_stall_trace.py", "/tmp/patch_wsi_stall_trace.py", copy=True
+            trace_patch, "/tmp/patch_wsi_stall_trace.py", copy=True
         ).run_commands(
             "python /tmp/patch_wsi_stall_trace.py /opt/vulkan-wsi-layer && "
             "cmake --build /opt/vulkan-wsi-layer/build -j 4 && "

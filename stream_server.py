@@ -16,7 +16,12 @@ import time
 import zipfile
 import modal
 
-from cloud_runtime import ASSET_PARENT, MANIFEST, fingerprint, image, prepare_runtime, wine_environment
+VKX_MODE = os.environ.get("VI_CLOUD_VKX") == "1"
+if VKX_MODE:
+    from vkx_runtime import NativeSession, build_image, BASE
+    image = build_image()
+else:
+    from cloud_runtime import ASSET_PARENT, MANIFEST, fingerprint, image, prepare_runtime, wine_environment
 from stream_protocol import (
     FLAG_HAS_CONFIG,
     FLAG_KEYFRAME,
@@ -32,7 +37,7 @@ assets = modal.Volume.from_name("victory-game-assets").with_mount_options(read_o
 ASSET_ROOT = Path("/game_assets")
 RUNTIME = Path("/tmp/vi_cloud_v2")
 GAME_STATE = Path("/tmp/vi_cloud_v2_game")
-PLAY_GPU = os.environ.get("VI_CLOUD_PLAY_GPU", "T4")
+PLAY_GPU = os.environ.get("VI_CLOUD_PLAY_GPU", "L40S" if VKX_MODE else "T4")
 PLAY_CPU, PLAY_MEMORY, PLAY_TIMEOUT = {
     "T4": (8, 32768, 1200),
     "A10": (16, 32768, 3900),
@@ -44,12 +49,23 @@ PLAY_CPU, PLAY_MEMORY, PLAY_TIMEOUT = {
 PLAY_CPU = int(os.environ.get("VI_CLOUD_PLAY_CPU", str(PLAY_CPU)))
 if PLAY_CPU < 1:
     raise ValueError("VI_CLOUD_PLAY_CPU must be a positive integer")
+PLAY_MEMORY = int(os.environ.get("VI_CLOUD_PLAY_MEMORY", str(PLAY_MEMORY)))
+if PLAY_MEMORY < 1024:
+    raise ValueError("VI_CLOUD_PLAY_MEMORY must be at least 1024 MiB")
 REGION_SPEC = [r.strip() for r in os.environ.get("VI_CLOUD_REGION", "").split(",") if r.strip()] or None
 LAVAPIPE = os.environ.get("VI_CLOUD_LAVAPIPE") == "1"
+if VKX_MODE and LAVAPIPE:
+    raise ValueError("vkx requires the NVIDIA driver")
 PLAY_STATE_VOLUME = modal.Volume.from_name(
-    "vi-cloud-lavapipe-state" if LAVAPIPE else "vi-cloud-play-state", create_if_missing=True
+    "vi-cloud-lavapipe-state" if LAVAPIPE else "vi-cloud-play-state", create_if_missing=not VKX_MODE
 )
 STREAM_VOLUMES = {str(ASSET_ROOT): assets, str(GAME_STATE): PLAY_STATE_VOLUME}
+
+if VKX_MODE:
+    STREAM_VOLUMES = {ASSET_ROOT.as_posix(): assets, GAME_STATE.as_posix(): PLAY_STATE_VOLUME.with_mount_options(read_only=True)}
+    VKX_CACHE = modal.Volume.from_name("vi-cloud-vkx-shaders", create_if_missing=True)
+    STREAM_VOLUMES["/vkx_cache"] = VKX_CACHE
+    STREAM_VOLUMES["/nativ64_app"] = modal.Volume.from_name("vi-cloud-nativ64-app").with_mount_options(read_only=True)
 
 KEY = re.compile(
     r"(?:[A-Za-z0-9]|F(?:[1-9]|1[0-2])|space|Return|Escape|Tab|BackSpace|"
@@ -143,8 +159,8 @@ def game_metrics(pid, progress):
 
 
 def validation_window(xenv, app_kind):
-    if app_kind in ("victory", "leonida", "larp"):
-        name = "LarpCity|larp|Leonida|Grand Theft Auto|VIctory|game_scarlett"
+    if app_kind in ("victory", "leonida", "larp", "nativ64"):
+        name = "nativ64|vkx|LarpCity|larp|Leonida|Grand Theft Auto|VIctory|game_scarlett"
         found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", name], env=xenv, capture_output=True, text=True)
         if not found.stdout.strip():
             found = subprocess.run(["xdotool", "search", "--onlyvisible", "--classname", "."], env=xenv, capture_output=True, text=True)
@@ -608,7 +624,8 @@ def _pack_local_cache(local_dir: Path, tar_path: Path, label: str):
 
 @app.function(
     image=image.add_local_python_source("stream_protocol", "tiamat_loopback"),
-    env={"VI_CLOUD_PLAY_GPU": PLAY_GPU,
+    env={"VI_CLOUD_PLAY_GPU": PLAY_GPU, "VI_CLOUD_VKX": "1" if VKX_MODE else "0",
+         "VI_VKX_DESCRIPTOR_GUARD": os.environ.get("VI_VKX_DESCRIPTOR_GUARD", "0"),
          "VI_CLOUD_LAVAPIPE": "1" if LAVAPIPE else "0",
          "VI_CLOUD_ENCODER": os.environ.get("VI_CLOUD_ENCODER", "nvenc"),
          "VI_CLOUD_STALL_TRACE": os.environ.get("VI_CLOUD_STALL_TRACE", "0"),
@@ -636,12 +653,17 @@ def run_stream_server(
     victory_extra_args=None,
     live_metrics=False,
 ):
-    target = game_executable(game_path) if app_kind in ("victory", "leonida", "larp") else None
-    prepare_runtime(str(RUNTIME))
-    validation = app_kind in ("tiamat", "tiamat-loopback", "newguy", "victory", "leonida", "larp")
+    target = game_executable(game_path) if app_kind in ("victory", "leonida", "larp", "nativ64") else None
+    if VKX_MODE != (app_kind == "nativ64"):
+        raise ValueError("Use Play-VKX.ps1 for nativ64")
+    if VKX_MODE:
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+    else:
+        prepare_runtime(str(RUNTIME))
+    validation = app_kind in ("tiamat", "tiamat-loopback", "newguy", "victory", "leonida", "larp", "nativ64")
     work = stage_tiamat() if app_kind.startswith("tiamat") else RUNTIME
     newguy = stage_newguy(package_url, package_hash) if app_kind == "newguy" else None
-    runtime = fingerprint(RUNTIME)
+    runtime = {"engine": "vkx", "base": BASE, "gpu": PLAY_GPU, "fps_target": fps} if VKX_MODE else fingerprint(RUNTIME)
     print("RUNTIME=" + json.dumps(runtime, sort_keys=True), flush=True)
     print(f"MODAL_REGION {os.environ.get('MODAL_REGION', 'unknown')}", flush=True)
 
@@ -650,13 +672,14 @@ def run_stream_server(
         os.unlink(fifo_path)
     os.mkfifo(fifo_path)
 
-    with open("/tmp/d3d12_interactive.c", "w") as f:
-        f.write(D3D12_INTERACTIVE_SRC)
-    subprocess.run(
-        ["x86_64-w64-mingw32-gcc", "/tmp/d3d12_interactive.c", "-o", str(RUNTIME / "d3d12_interactive.exe"),
-         "-ldxgi", "-ldxguid", "-luuid", "-lgdi32", "-luser32", "-lwinmm", "-lm", "-mwindows"],
-        check=True,
-    )
+    if not VKX_MODE:
+        with open("/tmp/d3d12_interactive.c", "w") as f:
+            f.write(D3D12_INTERACTIVE_SRC)
+        subprocess.run(
+            ["x86_64-w64-mingw32-gcc", "/tmp/d3d12_interactive.c", "-o", str(RUNTIME / "d3d12_interactive.exe"),
+             "-ldxgi", "-ldxguid", "-luuid", "-lgdi32", "-luser32", "-lwinmm", "-lm", "-mwindows"],
+            check=True,
+        )
 
     display_size = (
         f"{width}x{height}x24"
@@ -697,6 +720,8 @@ def run_stream_server(
         "set-default-sink vi_audio\n"
     )
     pa_env = os.environ.copy()
+    if VKX_MODE:
+        pa_env["PULSE_COOKIE"] = str(RUNTIME / "pulse-cookie")
     pa_env["PULSE_RUNTIME_PATH"] = str(RUNTIME / "pulse")
     os.makedirs(pa_env["PULSE_RUNTIME_PATH"], exist_ok=True)
     pa_proc = subprocess.Popen(
@@ -776,7 +801,7 @@ def run_stream_server(
         "-flush_packets", "1",
     ]
     source_stats = RUNTIME / "source-luma.log"
-    if app_kind in ("victory", "leonida", "larp"):
+    if app_kind in ("victory", "leonida", "larp", "nativ64"):
         source_stats.unlink(missing_ok=True)
         # Sample the BGR capture before the encoder without filtering its video branch.
         graph = (
@@ -974,31 +999,35 @@ def run_stream_server(
     threading.Thread(target=audio_pump_loop, daemon=True).start()
     threading.Thread(target=input_server_loop, daemon=True).start()
 
-    app_env = wine_environment(str(RUNTIME))
-    # Wineserver selection: VI_WINESERVER_TREE=1 picks the rbtree-patched
-    # wineserver built into the image next to the stock one (see
-    # native/wineserver-view-tree.patch); unset/0 keeps the stock binary.
-    # Any wineserver already serving this prefix is stopped first, so a
-    # switch can never mix binaries with a live prefix. The WINESERVER
-    # env var is what Wine client libraries use to find the server.
-    if os.environ.get("VI_WINESERVER_TREE") == "1":
-        wineserver_bin = "/opt/wine/bin/wineserver-tree"
-        if not os.path.isfile(wineserver_bin):
-            raise RuntimeError("VI_WINESERVER_TREE=1 but wineserver-tree is missing from the image")
-        app_env["WINESERVER"] = wineserver_bin
+    if VKX_MODE:
+        app_env = os.environ.copy()
+        app_env["PULSE_COOKIE"] = pa_env["PULSE_COOKIE"]
     else:
-        wineserver_bin = "/opt/wine/bin/wineserver"
-    for _ws_bin in ("/opt/wine/bin/wineserver", "/opt/wine/bin/wineserver-tree"):
-        if os.path.exists(_ws_bin):
-            subprocess.run([_ws_bin, "-k"], env=app_env, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=10)
-    print(f"WINESERVER_BIN {wineserver_bin}", flush=True)
-    if LAVAPIPE:
-        icd = Path("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
-        if not icd.is_file():
-            raise RuntimeError(f"Lavapipe ICD is missing: {icd}")
-        app_env.update(VK_ICD_FILENAMES=str(icd), VK_DRIVER_FILES=str(icd), VKD3D_DEBUG="info")
-        subprocess.run(["vulkaninfo", "--summary"], env=app_env, check=True, timeout=30)
+        app_env = wine_environment(str(RUNTIME))
+        # Wineserver selection: VI_WINESERVER_TREE=1 picks the rbtree-patched
+        # wineserver built into the image next to the stock one (see
+        # native/wineserver-view-tree.patch); unset/0 keeps the stock binary.
+        # Any wineserver already serving this prefix is stopped first, so a
+        # switch can never mix binaries with a live prefix. The WINESERVER
+        # env var is what Wine client libraries use to find the server.
+        if os.environ.get("VI_WINESERVER_TREE") == "1":
+            wineserver_bin = "/opt/wine/bin/wineserver-tree"
+            if not os.path.isfile(wineserver_bin):
+                raise RuntimeError("VI_WINESERVER_TREE=1 but wineserver-tree is missing from the image")
+            app_env["WINESERVER"] = wineserver_bin
+        else:
+            wineserver_bin = "/opt/wine/bin/wineserver"
+        for _ws_bin in ("/opt/wine/bin/wineserver", "/opt/wine/bin/wineserver-tree"):
+            if os.path.exists(_ws_bin):
+                subprocess.run([_ws_bin, "-k"], env=app_env, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=10)
+        print(f"WINESERVER_BIN {wineserver_bin}", flush=True)
+        if LAVAPIPE:
+            icd = Path("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
+            if not icd.is_file():
+                raise RuntimeError(f"Lavapipe ICD is missing: {icd}")
+            app_env.update(VK_ICD_FILENAMES=str(icd), VK_DRIVER_FILES=str(icd), VKD3D_DEBUG="info")
+            subprocess.run(["vulkaninfo", "--summary"], env=app_env, check=True, timeout=30)
     app_env["PULSE_RUNTIME_PATH"] = pa_env["PULSE_RUNTIME_PATH"]
     app_env["PULSE_SERVER"] = f"unix:{pa_env['PULSE_RUNTIME_PATH']}/native"
     app_env["PULSE_SINK"] = "vi_audio"
@@ -1014,7 +1043,15 @@ def run_stream_server(
     leonida_cache_tar = GAME_STATE / "leonida_cache.tar"
     host_cache = Path("/tmp/leonida_host_cache")
     leonida_cache = Path("/tmp/leonida_local_cache")
-    if app_kind == "leonida" and target is not None:
+    leonida_console = os.environ.get("VI_CLOUD_CONSOLE", "series-s").strip().lower() or "series-s"
+    if app_kind in ("leonida", "larp") and leonida_console not in ("series-s", "series-x"):
+        raise ValueError(f"VI_CLOUD_CONSOLE must be 'series-s' or 'series-x', got {leonida_console!r}")
+    if VKX_MODE:
+        app_proc = NativeSession(
+            app_env, target.parent, GAME_STATE, duration_seconds,
+            gpu=PLAY_GPU, extra_args=victory_extra_args,
+        )
+    elif app_kind == "leonida" and target is not None:
         win_path = "Z:" + str(target).replace("/", "\\")
         GAME_STATE.mkdir(parents=True, exist_ok=True)
         leonida_data = GAME_STATE / "data"
@@ -1022,14 +1059,13 @@ def run_stream_server(
         # Keep shader/pipeline caches on fast local /tmp (atomic tar persist) and isolate host GPU caches per GPU model.
         _stage_local_cache(leonida_host_cache_tar, GAME_STATE / "host_shader_cache" if PLAY_GPU == "L40S" else None, host_cache, "HOST_SHADER_CACHE")
         _stage_local_cache(leonida_cache_tar, GAME_STATE / "leonida_cache", leonida_cache, "LEONIDA_CACHE")
-        leonida_console = os.environ.get("VI_CLOUD_CONSOLE", "series-s").strip().lower() or "series-s"
-        if leonida_console not in ("series-s", "series-x"):
-            raise ValueError(f"VI_CLOUD_CONSOLE must be 'series-s' or 'series-x', got {leonida_console!r}")
         leonida_resolution = os.environ.get("VI_CLOUD_RESOLUTION", "1920x1080").strip() or "1920x1080"
         render_scale = os.environ.get("VI_CLOUD_RENDER_SCALE", "1")
         own_upscaler = os.environ.get("VI_CLOUD_OWN_UPSCALER", "0")
         land_threads = str(int(os.environ.get("VI_CLOUD_LAND_THREADS", str(min(16, max(8, (PLAY_CPU * 3) // 4))))))
         thin_threads = str(int(os.environ.get("VI_CLOUD_THIN_THREADS", str(min(16, max(8, (PLAY_CPU * 3) // 4))))))
+        subrender_workers = os.environ.get("VI_CLOUD_SUBRENDER_WORKERS", "5").strip() or "5"
+        driver_cache_trim = os.environ.get("VI_CLOUD_DRIVER_CACHE_TRIM", "0").strip() or "0"
         app_env.update(
             LEONIDA_GAME_DIR="Z:" + str(target.parent).replace("/", "\\"),
             LEONIDA_CACHE_DIR="Z:" + str(leonida_cache).replace("/", "\\"),
@@ -1071,7 +1107,7 @@ def run_stream_server(
             LEONIDA_NONCOHERENT_NO_BACK="1",
             LEONIDA_TABLES_UNCHANGED="1",
             LEONIDA_FAST_BIND="1",
-            LEONIDA_DRIVER_CACHE_TRIM="1",
+            LEONIDA_DRIVER_CACHE_TRIM=driver_cache_trim,
             LEONIDA_ASYNC_PRELUDES="1",
             LEONIDA_COPY_RANGE_SEARCH="1",
             LEONIDA_REMAP_SKIP_SAME="1",
@@ -1082,7 +1118,7 @@ def run_stream_server(
             LEONIDA_HWRT_FREED_GATHERED_SCATTER="1",
             LEONIDA_TITLE_AFFINITY_FREE="1",
             LEONIDA_TITLE_PRIORITY_MAX="0",
-            LEONIDA_SUBRENDER_WORKERS="8",
+            LEONIDA_SUBRENDER_WORKERS=subrender_workers,
             LEONIDA_PIPELINE_PREFETCH="1",
             LEONIDA_SCREEN_EARLY="1",
             LEONIDA_PIPELINE_SIBLINGS="1",
@@ -1168,6 +1204,11 @@ def run_stream_server(
             LEONIDA_PANEL="1",
             LEONIDA_SKIP_BINK="1",
         )
+        if ask_early := os.environ.get("VI_CLOUD_ASK_EARLY", "").strip():
+            app_env["LEONIDA_ASK_EARLY"] = ask_early
+        if os.path.isdir("/opt/vi-cloud/streamline"):
+            app_env.setdefault("LEONIDA_STREAMLINE_DIR", "/opt/vi-cloud/streamline")
+            app_env.setdefault("LEONIDA_DLSS_DIR", "/opt/vi-cloud/streamline")
         for item in (victory_extra_args or []):
             if item != "--set" and "=" in item:
                 k, v = item.split("=", 1)
@@ -1347,6 +1388,10 @@ def run_stream_server(
                         break
                 except queue.Empty:
                     pass
+                if VKX_MODE:
+                    for name, proc in (("encoder", ff_proc), ("audio", parec_proc), ("input", input_daemon)):
+                        if proc.poll() is not None:
+                            raise RuntimeError(f"{name} exited with {proc.returncode}")
                 if app_proc.poll() is not None:
                     raise RuntimeError(f"Stream application exited with code {app_proc.returncode}")
                 if validation and time.monotonic() >= next_metric:
@@ -1366,19 +1411,20 @@ def run_stream_server(
         stop_event.set()
         for s in video_slots + audio_slots:
             s.close()
-        app_proc.terminate()
-        input_daemon.terminate()
-        ff_proc.terminate()
-        parec_proc.terminate()
-        pa_proc.terminate()
+        for proc in (app_proc, input_daemon, ff_proc, parec_proc, pa_proc):
+            try:
+                proc.terminate()
+            except Exception:
+                pass
         ff_log.close()
         if os.path.exists("/tmp/ffmpeg_stream.log"):
             with open("/tmp/ffmpeg_stream.log") as f:
                 print("=== FFMPEG LOG ===\n" + f.read()[-2000:], flush=True)
-        for _ws_bin in ("/opt/wine/bin/wineserver", "/opt/wine/bin/wineserver-tree"):
-            if os.path.exists(_ws_bin):
-                subprocess.run([_ws_bin, "-k"], env=app_env, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=10)
+        if not VKX_MODE:
+            for _ws_bin in ("/opt/wine/bin/wineserver", "/opt/wine/bin/wineserver-tree"):
+                if os.path.exists(_ws_bin):
+                    subprocess.run([_ws_bin, "-k"], env=app_env, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=10)
         if victory_out_f is not None:
             victory_out_f.close()
         if app_kind == "leonida":
@@ -1386,7 +1432,18 @@ def run_stream_server(
             _pack_local_cache(leonida_cache, leonida_cache_tar, "LEONIDA_CACHE")
         if app_kind == "larp":
             _pack_local_cache(Path("/tmp/larp_local_cache"), GAME_STATE / "larp_cache.tar", "LARP_CACHE")
-        if target is not None:
+        if VKX_MODE:
+            try:
+                app_proc.save_caches(VKX_CACHE)
+            except Exception as exc:
+                print(f"VKX_CACHE_SAVE_FAILED {exc}", flush=True)
+            tail = app_proc.tail(131072)
+            print("VKX_LOG " + tail[-2000:], flush=True)
+            if app_proc.log.is_file():
+                with app_proc.log.open(encoding="utf-8", errors="replace") as src:
+                    while chunk := src.read(131072):
+                        endpoints.put({"title.log": chunk}, partition="logs")
+        elif target is not None:
             try:
                 PLAY_STATE_VOLUME.commit()
                 print("PLAY_STATE_COMMITTED", flush=True)
@@ -1471,12 +1528,21 @@ def main(
 ):
     import stream_client
 
-    if app_kind not in ("d3d12", "imgui", "vkcube", "newguy", "tiamat", "victory", "leonida", "larp"):
+    if VKX_MODE != (app_kind == "nativ64"):
+        raise ValueError("Use Play-VKX.ps1 or set VI_CLOUD_VKX=1 with --app-kind nativ64")
+    if VKX_MODE:
+        if mode != "play" or (width or 1920, height or 1080, fps or 60) != (1920, 1080, 60):
+            raise ValueError("Native player requires play mode at 1920x1080 and 60 FPS")
+        width, height, fps = 1920, 1080, 60
+        if not 1 <= duration <= 3300:
+            raise ValueError("Native session duration must be 1 to 3300 seconds")
+
+    if app_kind not in ("d3d12", "imgui", "vkcube", "newguy", "tiamat", "victory", "leonida", "larp", "nativ64"):
         raise ValueError("Unsupported app_kind")
     if mode not in ("verify", "play", "game-check", "victory-check"):
         raise ValueError("Unsupported mode")
-    if record_play and (mode != "play" or app_kind not in ("victory", "leonida", "larp")):
-        raise ValueError("--record-play requires --mode play and --app-kind victory, leonida, or larp")
+    if record_play and (mode != "play" or app_kind not in ("victory", "leonida", "larp", "nativ64")):
+        raise ValueError("--record-play requires --mode play and --app-kind victory, leonida, larp, or nativ64")
     if transport not in ("tcp-framed", "tcp-mpegts"):
         raise ValueError("Unsupported transport")
     width = width or (1920 if app_kind == "leonida" else 1280 if app_kind == "newguy" else 960)
@@ -1531,7 +1597,7 @@ def main(
         )
         print(f"MODAL_CALL {call.object_id}", flush=True)
         try:
-            ready_deadline = time.monotonic() + 300
+            ready_deadline = time.monotonic() + (540 if VKX_MODE else 300)
             while time.monotonic() < ready_deadline:
                 try:
                     video, audio, control, runtime = endpoints.get(timeout=2)
@@ -1543,7 +1609,7 @@ def main(
                         continue
                     raise RuntimeError("Stream closed before its endpoints became ready")
             else:
-                raise TimeoutError("Modal stream did not become ready within five minutes")
+                raise TimeoutError("Modal stream readiness timeout")
 
             print(f"TUNNELS video={video} audio={audio} control={control}", flush=True)
             if mode == "verify":
@@ -1559,12 +1625,12 @@ def main(
                 (out_dir / "runtime.json").write_text(json.dumps(runtime, indent=2), encoding="utf-8")
                 stream_client.run_game_check(video, audio, control, token, out_dir, play_seconds=play_seconds, transport=transport)
             elif mode == "victory-check" or record_play:
-                prefix = app_kind if app_kind in ("leonida", "larp") else "victory"
+                prefix = app_kind if app_kind in ("leonida", "larp", "nativ64") else "victory"
                 category = f"{prefix}-play" if record_play else f"{prefix}-check"
                 artifact_root = Path(__file__).resolve().parent / "artifacts" / category
                 artifact_root.mkdir(parents=True, exist_ok=True)
                 out_dir = Path(tempfile.mkdtemp(prefix="run-", dir=artifact_root))
-                print(f"VIctory launch artifacts: {out_dir}", flush=True)
+                print(f"{app_kind} launch artifacts: {out_dir}", flush=True)
                 (out_dir / "runtime.json").write_text(json.dumps(runtime, indent=2), encoding="utf-8")
                 try:
                     if record_play:
@@ -1600,7 +1666,7 @@ def main(
                         fullscreen=fullscreen, width=width, height=height, wait_for_server=call.get,
                     )
                 finally:
-                    if app_kind in ("victory", "leonida", "larp"):
+                    if app_kind in ("victory", "leonida", "larp", "nativ64"):
                         request_graceful_stop(call, endpoints)
         finally:
             call.cancel(terminate_containers=True)

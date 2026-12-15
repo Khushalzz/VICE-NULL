@@ -110,3 +110,9 @@ against it as-is.
 
 - DLSS-G works only with user-supplied Streamline SDK DLLs in a local streamline/ folder (not redistributable, never committed). Without them the VI_WINESERVER_TREE switch and FSR frame generation still work; DLSS-G reports it did not start and presents normally.
 - DLSS-G requires an RTX 40-series or newer GPU (optical-flow accelerator). Ampere cards (including RTX A6000) cannot run it.
+
+## 9. Experimental `nativ64` / `vkx` path (world-entry `gpu.device_lost` open)
+
+- Requires a user-supplied `nativ64-linux-1.6.1-x86_64.AppImage` placed in the `vi-cloud-nativ64-app` Modal volume (never committed). Optional `build_vkx32.py` rebuilds additionally require setting `VI_CLOUD_VKX_SRC_ZIP` to your local `linux-native` source archive.
+- `native/patch_vkx_queue.py`, `WSI_VKX_PRESENT_QUEUE=1`, and `WSI_BYPASS_X11=1` fix WSI/submitter queue contention: Modal L40S sessions stream menus and loading cleanly at **54–60 FPS** (`run-ztsn_ugr` completed cleanly through frame `f31671`, `57.98 fps` reported at exit).
+- **Open blocker entering 3D gameplay:** two recorded L40S sessions (`run-0p238lo_` at `f4031` and `run-10ndsio2` at `f8790`) failed on world entry with `gpu.device_lost` (`exit 1`) inside `vkQueueSubmit2` at `rec=34757` (`op[36..38] DrawInstanced`). `VK_EXT_device_fault` reported `INSTRUCTION_POINTER_FAULT` plus `READ_INVALID` on an unmapped device VA (`0x685850000` in `run-0p238lo_`, `0x67a980000` in `run-10ndsio2`; `va_history` had `0 ranges` ever reported over the faulting page), `root_table[0] desc[0] BUF` reported a past-view's-end offset, streaming-arena `IMG` views showed `arena_dev=0x0`, and logs accumulated `gpu.null_address_view` (`20,839` / `21,565`) and `gpu.null_table_push` (`14,372` / `28,513`) counts under `NATIV64_VKX_DESCRIPTOR_GUARD=off`. Leave this open until isolated in `vkx-native`; `Play-VKX.ps1` exposes `-GuardDescriptors` and `-VkxSet` for diagnostic toggles without code edits.

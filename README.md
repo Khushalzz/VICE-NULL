@@ -96,6 +96,7 @@ flowchart LR
 | `victory` | Separate VIctory runtime | Yes — your build + your game exe in the volume |
 | `leonida` | Separate Leonida (Mandy) runtime | Yes — your build + your game exe in the volume |
 | `larp` | Separate Larp runtime | Yes — your build + your game exe in the volume |
+| `nativ64` | Linux-native `vkx` runtime via `Play-VKX.ps1` | Yes — your `nativ64` AppImage + game files in Modal volumes |
 
 `--mode` selects how a run behaves: `play` (interactive, opens the player),
 `verify` / `game-check` / `victory-check` (headless, saves frames and metrics
@@ -141,6 +142,7 @@ under `artifacts/`, exits on its own).
 | `victory` | A `victory.exe` build at `VIctory-NVIDIA/target/release/victory.exe` under `VI_CLOUD_ASSET_PARENT`, plus your game executable in the volume |
 | `leonida` | A `leonida.exe` build (`d3d12/target/play|diag|release/leonida.exe` in a `mandy-next` tree by default; `VI_CLOUD_MANDY_CHANNEL` selects `next`, `exp`, `perfexp`, `prev`), plus your game executable in the volume |
 | `larp` | A Larp binary folder (`larp-main-bin` by default; `VI_CLOUD_LARP_CHANNEL` selects it), plus your game executable in the volume |
+| `nativ64` | A `nativ64-linux-1.6.1-x86_64.AppImage` uploaded to the `vi-cloud-nativ64-app` Modal volume, populated save slots under `vi-cloud-play-state`, plus your game files in `victory-game-assets` |
 
 For `victory`, `leonida`, and `larp`, the game path inside the volume must end
 in `game_scarlett_master.exe`. The code rejects any other filename and any
@@ -349,7 +351,8 @@ All launcher configuration is by environment variable. See
 | `VI_CLOUD_LARP_CHANNEL` | Larp binary folder selector |
 | `VI_WINESERVER_TREE` | `1` selects the rbtree wineserver (default off) |
 | `VI_CLOUD_STREAM_TOKEN` | Standalone player only |
-| `VI_CLOUD_CONSOLE`, `VI_CLOUD_RESOLUTION`, `VI_CLOUD_RENDER_SCALE`, `VI_CLOUD_OWN_UPSCALER`, `VI_CLOUD_LAND_THREADS`, `VI_CLOUD_THIN_THREADS` | Leonida-mode container defaults |
+| `VI_CLOUD_CONSOLE`, `VI_CLOUD_RESOLUTION`, `VI_CLOUD_RENDER_SCALE`, `VI_CLOUD_OWN_UPSCALER`, `VI_CLOUD_LAND_THREADS`, `VI_CLOUD_THIN_THREADS`, `VI_CLOUD_SUBRENDER_WORKERS`, `VI_CLOUD_DRIVER_CACHE_TRIM`, `VI_CLOUD_ASK_EARLY` | Leonida-mode container defaults (`VI_CLOUD_DRIVER_CACHE_TRIM=0` and `VI_CLOUD_SUBRENDER_WORKERS=5` by default on Modal) |
+| `VI_CLOUD_VKX`, `VI_CLOUD_VKX_BASE_IMAGE`, `VI_CLOUD_VKX_SRC_ZIP`, `VI_VKX_DESCRIPTOR_GUARD`, `VI_VKX_SET` | Linux-native `vkx` launcher, base image/source rebuild, and per-run overrides (used by `Play-VKX.ps1`, `prepare_vkx.py`, `build_vkx32.py`) |
 
 `runtime_manifest.example.json` shows the manifest shape if you pin your own
 prebuilt baseline image instead of building from source.
@@ -487,6 +490,8 @@ Modal for this copy, because launching jobs was out of scope. Your first
 | `stream_client.py` | Windows player (PyQt6, QSV/software decode, audio, input). |
 | `stream_protocol.py` | Framed TLS video/audio protocol and Annex-B assembler. |
 | `cloud_runtime.py` | Modal image construction, pinned runtime files, Wine environment. |
+| `vkx_runtime.py`, `Play-VKX.ps1` | Linux-native `nativ64` / `vkx` launcher, cache staging, and Modal `NativeSession` runner. |
+| `prepare_vkx.py`, `build_vkx32.py`, `vkx_preflight.py` | Optional `vkx` pipeline pre-compilation, source rebuilds (`VI_CLOUD_VKX_SRC_ZIP`), and preflight checks. |
 | `runtime_manifest.json`, `runtime_manifest.example.json` | Pinned commits and checksums; example for your own prebuilt image. |
 | `tiamat_loopback.py` | Optional Winsock loopback shim for the Tiamat experiment. |
 | `native/` | Files baked into the Modal image: WSI patching, runtime builder, wineserver rbtree patch, input daemon, SIGSEGV shim, fault probe. |

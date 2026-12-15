@@ -137,6 +137,7 @@ class ControlClient:
                 first = False
                 rx_buf = b""
                 tx_buf = bytearray()
+                self._pending_pings.clear()
                 last_ping = 0.0
 
                 while not self.stop_event.is_set():
@@ -519,7 +520,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
     class PlayerWindow(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("VI-Cloud Player")
+            self.setWindowTitle("VI-Cloud Player | nativ64 / vkx" if os.environ.get("VI_CLOUD_VKX") == "1" else "VI-Cloud Player")
             self.resize(width, height)
             self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             self.setMouseTracking(True)
@@ -723,6 +724,8 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
                     f"Frame age: {frame_age_ms:.0f} ms | Max gap: {video.max_gap_ms:.0f} ms | "
                     f"{video.bitrate_mbps:.2f} Mbps | Audio: {audio.buffer_ms:.0f}ms | {lock_txt} | F10 Menu | F11 Full | F9 HUD"
                 )
+                if os.environ.get("VI_CLOUD_VKX") == "1":
+                    hud = hud.replace("F10 Menu", "Enter Confirm")
                 if evidence_dir is not None:
                     hud += " | F12 Save frame"
                 p.fillRect(10, 10, min(self.width() - 20, len(hud) * 8 + 20), 26, QColor(0, 0, 0, 165))
