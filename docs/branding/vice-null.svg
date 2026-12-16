@@ -1,11 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-labelledby="t d">
-<title id="t">VICE//NULL</title><desc id="d">Virtualized Interactive Cloud Execution — Beyond native execution boundaries.</desc>
-<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#100c25"/><stop offset="1" stop-color="#25102f"/></linearGradient><linearGradient id="neon"><stop stop-color="#ff8acb"/><stop offset=".55" stop-color="#ba9cff"/><stop offset="1" stop-color="#6df5f0"/></linearGradient></defs>
-<rect width="1200" height="280" rx="18" fill="url(#bg)"/>
-<path d="M0 225H1200M0 241H1200M0 257H1200M0 273H1200" stroke="#d473ca" opacity=".18"/>
-<path d="M0 225L475 280M200 225L525 280M400 225L575 280M600 225V280M800 225L625 280M1000 225L675 280M1200 225L725 280" stroke="#a78bfa" opacity=".18"/>
-<rect x="22" y="22" width="1156" height="236" rx="10" fill="none" stroke="url(#neon)" opacity=".55"/>
-<text x="600" y="115" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="84" font-weight="800" letter-spacing="8" fill="url(#neon)">VICE//NULL</text>
-<text x="600" y="163" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="23" letter-spacing="2" fill="#f5e7ff">VIRTUALIZED INTERACTIVE CLOUD EXECUTION</text>
-<text x="600" y="199" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="18" fill="#9cece9">Beyond native execution boundaries.</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="t d">
+<title id="t">VICE//NULL</title><desc id="d">Virtualized Interactive Cloud Execution. Beyond native execution boundaries. Independent systems research.</desc>
+<defs>
+<linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="#10101e"/><stop offset=".65" stop-color="#21152e"/><stop offset="1" stop-color="#14232f"/></linearGradient>
+<linearGradient id="accent"><stop stop-color="#ff91c8"/><stop offset=".52" stop-color="#d3a0fa"/><stop offset="1" stop-color="#77d9ef"/></linearGradient>
+<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#bfa9e2" opacity=".09"/></pattern>
+<clipPath id="clip"><rect width="1200" height="340" rx="16"/></clipPath>
+</defs>
+<g clip-path="url(#clip)">
+<rect width="1200" height="340" fill="url(#bg)"/><rect width="1200" height="340" fill="url(#grid)"/>
+<g stroke="#77d9ef" fill="none" opacity=".23" stroke-width="1.5"><path d="M0 248H105L145 208H212M0 271H142L188 225H212M1200 92H1097L1057 132H989M1200 69H1059L1013 115H989"/><circle cx="212" cy="208" r="4"/><circle cx="212" cy="225" r="4"/><circle cx="989" cy="132" r="4"/><circle cx="989" cy="115" r="4"/></g>
+<g opacity=".16" fill="none" stroke="#d3a0fa"><circle cx="1105" cy="300" r="80"/><circle cx="1105" cy="300" r="112"/><circle cx="1105" cy="300" r="144"/></g>
+<rect x="19" y="19" width="1162" height="302" rx="10" fill="none" stroke="#655374"/>
+<path d="M20 66V20H66M1134 20H1180V66M20 274V320H66M1134 320H1180V274" fill="none" stroke="url(#accent)" stroke-width="3"/>
+<g font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+<text x="600" y="62" fill="#d3a0fa" font-size="16" font-weight="bold" letter-spacing="4">INDEPENDENT SYSTEMS RESEARCH</text>
+<text x="600" y="160" fill="url(#accent)" font-size="91" font-weight="800" letter-spacing="5">VICE//NULL</text>
+<text x="600" y="202" fill="#faf5ff" font-size="21" font-weight="600" letter-spacing="2">VIRTUALIZED INTERACTIVE CLOUD EXECUTION</text>
+<text x="600" y="240" fill="#c7c0d7" font-size="20">Beyond native execution boundaries.</text>
+<path d="M280 267H920" stroke="url(#accent)" opacity=".5"/>
+<text x="600" y="294" fill="#c7c0d7" font-size="15" letter-spacing="1.1">RUNTIME INTEROPERABILITY  /  CLOUD DELIVERY  /  GPU ARCHITECTURE</text>
+</g></g></svg>

@@ -6,6 +6,16 @@
 
 ![VICE//NULL project banner](docs/branding/vice-null.svg)
 
+<p align="center">
+  <a href="#research-pillars">Research</a> &nbsp;·&nbsp;
+  <a href="#performance-research-showcase">Performance</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="docs/SECURITY_AND_REDISTRIBUTION_AUDIT.md">Release audit</a>
+</p>
+
+![Historical progress: 6 FPS live 3D, 54–60 FPS menus/loading only, and unachieved 30 FPS real-rendered target](docs/figures/research-status.svg)
+
 ## Project mission
 
 VICE//NULL began with one question: **can unconventional execution be made possible?** It combines GTA VI compatibility research, cloud gaming infrastructure and low-level runtime engineering. Stable 30 real rendered FPS is a milestone, not the endpoint. The project will continue exploring execution, synchronization, graphics translation and performance boundaries.
@@ -58,6 +68,8 @@ integration — **no game executables, archives, keys, or proprietary DLLs**.
 This is an incremental organization of the private research archive, not a public-release sign-off. Existing source locations, launcher commands, screenshots and figures remain intact. The public export must contain only reviewed materials; see the [security and redistribution audit](docs/SECURITY_AND_REDISTRIBUTION_AUDIT.md).
 
 ## Research pillars
+
+![Three research pillars: runtime interoperability, interactive cloud streaming, and GPU/CPU/memory architecture](docs/figures/research-overview.svg)
 
 | 01 / GTA VI compatibility | 02 / Cloud gaming | 03 / GPU & systems architecture |
 | :--- | :--- | :--- |
@@ -153,13 +165,35 @@ FSR Frame Generation and DLSS-G only multiply displayed frames.
 
 All captures below are direct decoded frames streamed from Modal L40S containers (metadata stripped, zero host desktop chrome):
 
-| Milestone | Streamed Capture | Observed Telemetry |
-| --- | --- | --- |
-| **1. VIctory (`victory`) 3D Boot** | ![VIctory 3D L40S](docs/screenshots/victory-3d-l40s.png) | **2.5 FPS** (`960×540`), opening scene (`41.2 min` session, `0` crashes before frame `7,091` after `clzero` write-fault fix) |
-| **2. Mandy (`leonida`) Baseline 3D** | ![Mandy baseline prison](docs/screenshots/mandy-baseline-3d-prison.png) | **3.4 FPS** (`291.7 ms` frame, `5,614` draws, `GPU BUSY 31.3 ms`, `IDLE BEHIND US 227.5 ms`) |
-| **3. Mandy (`perfexp` + `biggain`) 1080p** | ![Mandy 1080p waterfront](docs/screenshots/mandy-biggain-1080p-dock.png) | **5.4 FPS** (`185.1 ms`, `8,759` draws, `GPU busy 30.4 ms`, `VRAM 8.3 / 43.0 GB`, `Shaders ready`) |
-| **4. Mandy 1080p Outdoor Gameplay** | ![Mandy 1080p 6 FPS](docs/screenshots/mandy-1080p-6fps-street.png) | **6.0 FPS** (`167.0 ms`, `7,373` draws, `GPU busy 26.3 ms`, `VRAM 8.1 / 42.9 GB`) |
-| **5. `nativ64` / `vkx` Linux Native (`1080p60`)** | ![VKX 55 FPS 1080p](docs/screenshots/vkx-1080p-55fps-loading.png) | **55 FPS** (`18.2 ms`, `VRAM 5.09 / 43.7 GB`, `Shaders 1,128`, `L40S · 620.70.10`, menus & loading; world entry hits open `rec=34757` fault) |
+#### 1. VIctory (`victory`) 3D Boot
+
+![VIctory 3D L40S](docs/screenshots/victory-3d-l40s.png)
+
+**2.5 FPS** (`960×540`), opening scene (`41.2 min` session, `0` crashes before frame `7,091` after `clzero` write-fault fix)
+
+#### 2. Mandy (`leonida`) Baseline 3D
+
+![Mandy baseline prison](docs/screenshots/mandy-baseline-3d-prison.png)
+
+**3.4 FPS** (`291.7 ms` frame, `5,614` draws, `GPU BUSY 31.3 ms`, `IDLE BEHIND US 227.5 ms`)
+
+#### 3. Mandy (`perfexp` + `biggain`) 1080p
+
+![Mandy 1080p waterfront](docs/screenshots/mandy-biggain-1080p-dock.png)
+
+**5.4 FPS** (`185.1 ms`, `8,759` draws, `GPU busy 30.4 ms`, `VRAM 8.3 / 43.0 GB`, `Shaders ready`)
+
+#### 4. Mandy 1080p Outdoor Gameplay
+
+![Mandy 1080p 6 FPS](docs/screenshots/mandy-1080p-6fps-street.png)
+
+**6.0 FPS** (`167.0 ms`, `7,373` draws, `GPU busy 26.3 ms`, `VRAM 8.1 / 42.9 GB`)
+
+#### 5. `nativ64` / `vkx` Linux Native (`1080p60`)
+
+![VKX 55 FPS 1080p](docs/screenshots/vkx-1080p-55fps-loading.png)
+
+**55 FPS** (`18.2 ms`, `VRAM 5.09 / 43.7 GB`, `Shaders 1,128`, `L40S · 620.70.10`, menus & loading; world entry hits open `rec=34757` fault)
 
 ---
 
