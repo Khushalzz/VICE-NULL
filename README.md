@@ -312,12 +312,30 @@ Additional launcher fixes landed directly in VICE//NULL:
 
 ## Quick Start
 
-On Windows 10 or 11, from the repository root in PowerShell:
+### One-command local setup
+
+From the repository root with Python 3.11+ (Python 3.12 x64 recommended for Windows):
+
+```sh
+python scripts/setup_environment.py
+```
+
+This creates or reuses `.venv`, runs offline tests, checks historical readback arithmetic, and lists the runtime catalog. No package downloads, Modal account, GPU, game assets or external runtimes are required. On Linux/macOS use `python3` if necessary and install your distribution's Python venv support if missing.
+
+For the Windows launcher/player dependencies, explicitly opt in to downloads:
 
 ```powershell
-python -m venv .venv
+python scripts/setup_environment.py --client
+```
+
+The client option installs pinned top-level dependencies from PyPI using wheels, checks dependency consistency and imports, but does not authenticate or launch a workload. Missing wheels or failed checks stop setup. Transitive dependencies are not fully locked. See [environment setup](docs/ENVIRONMENT_SETUP.md) for details and limitations.
+
+### Optional cloud smoke test (may incur charges)
+
+On Windows 10 or 11, after client setup, run the following separately only if you intend to authenticate and start resources in your own Modal account:
+
+```powershell
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 
 modal token new
 modal volume create victory-game-assets

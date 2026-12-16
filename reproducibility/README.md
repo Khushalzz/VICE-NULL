@@ -1,6 +1,6 @@
 # Reproducing the systems research
 
-Start with Python 3.11 and a checkout. These commands use the standard library, stay offline and require no game, account, driver or GPU.
+Start with Python 3.11+ and a checkout. Run `python scripts/setup_environment.py` for an isolated local environment and automatic offline checks. See [environment setup](../docs/ENVIRONMENT_SETUP.md). To run the checks manually: These commands use the standard library, stay offline and require no game, account, driver or GPU.
 
 ```sh
 python -B -m unittest discover -s tests
