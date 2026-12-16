@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VICE//NULL — GPU, runtime interoperability &amp; cloud execution research</title>
+<meta name="description" content="VICE//NULL is independent experimental systems research by Khushalzz into GTA VI compatibility, Vulkan, Direct3D 12, GPU memory optimization and low-latency cloud streaming.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://khushalzz.github.io/VICE-NULL/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="VICE//NULL | Virtualized Interactive Cloud Execution">
+<meta property="og:description" content="Independent research into runtime interoperability, graphics translation, GPU memory and cloud execution.">
+<meta property="og:url" content="https://khushalzz.github.io/VICE-NULL/">
+<meta name="theme-color" content="#101419">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap nav"><a class="brand" href="./">VICE<span>//</span>NULL</a><nav aria-label="Main navigation"><a href="#research">Research</a><a href="#evidence">Evidence</a><a href="#reproduce">Reproduce</a><a href="https://github.com/Khushalzz/VICE-NULL">GitHub ↗</a></nav></header>
+<main id="main" class="wrap">
+<section class="hero">
+<p class="eyebrow"><span class="dot"></span> INDEPENDENT SYSTEMS RESEARCH / EXPERIMENTAL</p>
+<h1>Beyond native<br>execution <em>boundaries.</em></h1>
+<p class="intro">Virtualized Interactive Cloud Execution. Exploring runtime interoperability, GPU memory architecture and interactive cloud streaming through demanding graphics workloads, including GTA VI compatibility research.</p>
+<div class="buttons"><a class="button primary" href="https://github.com/Khushalzz/VICE-NULL">Explore the repository ↗</a><a class="button" href="#evidence">View research evidence</a></div>
+<p class="notice"><strong>Research preview.</strong> Not an official GTA VI port, a game download or a playable cloud gaming service. Complete third-party runtimes and game assets are not supplied.</p>
+</section>
+<section id="research" aria-labelledby="research-title">
+<div class="section-heading"><p class="eyebrow">01 / Research domains</p><h2 id="research-title">The engineering questions.</h2></div>
+<div class="grid">
+<article class="card"><p class="tag">RUNTIME / 01</p><h3>Interoperability</h3><p>Study graphics API translation, Windows compatibility layers, native execution, Vulkan presentation and runtime faults.</p></article>
+<article class="card"><p class="tag">SYSTEMS / 02</p><h3>GPU &amp; memory</h3><p>Investigate CPU–GPU synchronization, readback, DMA, ReBAR, page-level changes and submission overhead.</p></article>
+<article class="card"><p class="tag">CLOUD / 03</p><h3>Interactive streaming</h3><p>Explore headless capture, hardware encoding, video and audio transport, input forwarding and latency.</p></article>
+</div>
+</section>
+<section id="evidence" aria-labelledby="evidence-title">
+<div class="section-heading"><p class="eyebrow">02 / Historical measurements</p><h2 id="evidence-title">Where the frame time goes.</h2></div>
+<div class="panel">
+<div class="metricrow"><div><p class="tag">L40S / SINGLE FRAME</p><p class="big">185.0 <span>ms</span></p></div><div><p class="tag">GPU BUSY FRACTION</p><p class="big">12.9<span>%</span></p></div></div>
+<div class="bar" role="img" aria-label="Frame time: GPU busy 23.8 ms; title handoff 70.5 ms; submission during GPU idle 90.7 ms."><span class="gpu"></span><span class="handoff"></span><span class="submit"></span></div>
+<div class="legend"><span><i class="gpu"></i>GPU busy <b>23.8 ms</b></span><span><i class="handoff"></i>Title handoff <b>70.5 ms</b></span><span><i class="submit"></i>Submission during idle <b>90.7 ms</b></span></div>
+<p class="muted">Project-reported historical profiling sample, not independently replicated. The 30 actual-rendered-FPS target requires a 33.3 ms frame budget and remains unachieved. Menu rates and generated frames do not establish gameplay performance.</p>
+<a class="textlink" href="https://github.com/Khushalzz/VICE-NULL/blob/main/docs/PERFORMANCE_RESEARCH.md">Read the performance research ↗</a>
+</div>
+</section>
+<section id="reproduce" aria-labelledby="repro-title">
+<div class="section-heading"><p class="eyebrow">03 / Open verification</p><h2 id="repro-title">Start with the evidence.</h2></div>
+<div class="split">
+<article class="card"><h3>Offline checks</h3><p>Clone the repository, install Python 3.11+ and run the documented local setup from the checkout. No GPU or cloud account is required for these checks.</p><pre><code>python scripts/setup_environment.py</code></pre><a class="textlink" href="https://github.com/Khushalzz/VICE-NULL/blob/main/docs/ENVIRONMENT_SETUP.md">Setup guide ↗</a></article>
+<article class="card"><h3>Research limitations</h3><p>Source manifests and historical observations are not proof of independently reproducible game execution. External dependencies require separate authorization. Build validation, security and redistribution review remain ongoing.</p><a class="textlink" href="https://github.com/Khushalzz/VICE-NULL/blob/main/reproducibility/README.md">Reproducibility notes ↗</a></article>
+</div>
+</section>
+<section class="closing"><p class="eyebrow">04 / Collaboration</p><h2>Investigate. Measure. Verify.</h2><p>Explore the methodology, report reproducibility gaps and contribute asset-free systems research.</p><a class="button primary" href="https://github.com/Khushalzz/VICE-NULL/issues">Research issue tracker ↗</a></section>
+</main>
+<footer class="wrap footer"><span>VICE//NULL · Khushalzz · Independent research</span><span>Not affiliated with Rockstar Games or Take-Two Interactive.</span></footer>
+</body>
+</html>

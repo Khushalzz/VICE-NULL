@@ -1,9 +1,0 @@
-# Windows launcher / player dependencies (stream_server.py local entrypoint + stream_client.py).
-# Historical Windows pins; av updated to fix the withdrawn 18.1.0 release.
-# The updated set requires independent Windows installation validation.
-modal==1.7.0
-av==18.1.1
-PyQt6==6.11.0
-numpy==2.4.3
-Pillow==12.3.0
-sounddevice==0.5.5
