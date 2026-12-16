@@ -1,4 +1,4 @@
-# VICE//NULL
+# VICE//NULL — GTA VI Direct Cloud GPU Execution Research
 
 [Reproduce the offline checks](reproducibility/README.md) | [Source and distribution review](docs/SOURCE_PROVENANCE.md)
 
