@@ -16,6 +16,12 @@
 
 ![Historical progress: 6 FPS live 3D, 54–60 FPS menus/loading only, and unachieved 30 FPS real-rendered target](docs/figures/research-status.svg)
 
+## Can GTA VI run on cloud infrastructure?
+
+VICE//NULL investigates the technical feasibility of GTA VI (GTA 6) cloud execution, including runtime compatibility, GPU performance, memory synchronization and low-latency streaming. It is experimental research, not an available consumer cloud gaming service.
+
+**Can I play GTA 6 on the cloud using VICE//NULL?** Not as a ready-to-use cloud gaming service. Historical experiments demonstrated limited 3D rendering below the 30 FPS target; they do not establish stable, independently reproducible gameplay. External runtime dependencies require authorized access and remain subject to the [security and redistribution audit](docs/SECURITY_AND_REDISTRIBUTION_AUDIT.md).
+
 ## Project mission
 
 VICE//NULL began with one question: **can unconventional execution be made possible?** It combines GTA VI compatibility research, cloud gaming infrastructure and low-level runtime engineering. Stable 30 real rendered FPS is a milestone, not the endpoint. The project will continue exploring execution, synchronization, graphics translation and performance boundaries.
