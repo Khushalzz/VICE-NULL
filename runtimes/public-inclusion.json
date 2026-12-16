@@ -1,0 +1,31 @@
+{
+  "scope": "source consolidation additions",
+  "runtime_sources": [],
+  "variant_metadata": [
+    "mandy",
+    "mandy-next",
+    "mandy-exp",
+    "mandy-perfexp",
+    "mandy-biggain-exp",
+    "mandy-memory-pilot",
+    "victory-nvidia",
+    "victory-nvidia-next",
+    "victory-nvidia-queue-trace",
+    "victory-sandbar",
+    "larp",
+    "nativ64",
+    "ame"
+  ],
+  "included": [
+    "path resolution",
+    "offline source verification",
+    "variant metadata",
+    "documentation"
+  ],
+  "excluded": [
+    "runtime and vendor sources",
+    "binaries and assets",
+    "private manifests and logs",
+    "new patch payloads"
+  ]
+}

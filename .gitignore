@@ -34,3 +34,13 @@ scripts/artifacts/
 
 # User-supplied NVIDIA Streamline SDK DLLs (own-use only, never commit)
 streamline/
+
+# Local-only research inputs and expanded variants
+/private-inclusion.json
+/local-builds/
+/runtimes/*/source/
+/runtimes/*/overlay/
+/experiments/local/
+/patches/local/
+/patches/mandy/09-*.patch
+/third_party/private/

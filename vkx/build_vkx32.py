@@ -15,6 +15,8 @@ if str(REPO_ROOT) not in sys.path:
 
 app = modal.App("vi-cloud-vkx32-build")
 SRC_ZIP = os.environ.get("VI_CLOUD_VKX_SRC_ZIP", "")
+if SRC_ZIP and not Path(SRC_ZIP).is_absolute() and not Path(SRC_ZIP).is_file():
+    SRC_ZIP = str(REPO_ROOT / SRC_ZIP)
 APP_NAME = "nativ64-linux-1.6.1-x86_64.AppImage"
 
 def _build_base_image():

@@ -49,6 +49,10 @@ def resolve_local_asset(relative: str) -> Path:
     parent_candidate = ASSET_PARENT / relative
     if parent_candidate.exists():
         return parent_candidate
+    if relative.startswith("VIctory-NVIDIA/"):
+        local = ROOT / MANIFEST.get("local_build_root", "local-builds") / "victory-nvidia" / relative.split("/", 1)[1]
+        if local.is_file():
+            return local
     raise FileNotFoundError(f"Could not locate read-only runtime asset: {relative}")
 
 
@@ -144,8 +148,10 @@ def local_image():
         if mandy_channel in ("prev", "legacy", "mandy")
         else "mandy-next"
     )
+    builds = ROOT / MANIFEST.get("local_build_root", "local-builds")
     if not mandy_root.is_dir():
-        mandy_root = ASSET_PARENT / "mandy"
+        local = builds / mandy_root.name
+        mandy_root = local if local.is_dir() else ASSET_PARENT / "mandy"
     for candidate in (
         mandy_root / "d3d12/target/play/leonida.exe",
         mandy_root / "d3d12/target/diag/leonida.exe",
@@ -160,6 +166,8 @@ def local_image():
         if larp_channel == "main" and (ASSET_PARENT / "larp-main-bin").is_dir()
         else ASSET_PARENT / "larp-rc3/extracted/Larp/bin"
     )
+    if not larp_bin.is_dir() and larp_channel == "main":
+        larp_bin = builds / "larp" / "bin"
     if larp_bin.is_dir():
         runtime = runtime.add_local_dir(larp_bin, "/opt/vi-cloud/larp/bin")
     return runtime.add_local_python_source("cloud_runtime")

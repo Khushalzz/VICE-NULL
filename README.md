@@ -460,3 +460,9 @@ Third-party builds fetched into Modal images (`Wine`, `wineserver` rbtree patch,
 FFmpeg/PulseAudio) retain their upstream licences — see
 [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) and
 [docs/RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md) before redistributing built images.
+
+## Source integration
+
+[Variant catalog and offline workflow](runtimes/README.md) · [Public inclusion boundary](runtimes/public-inclusion.json)
+
+**Source integrated — compilation and execution not independently validated.** This status applies to the separate private workspace. The public checkout contains the integration tools and metadata. Runtime implementations require separately authorized inputs. [Existing distribution concerns](docs/SOURCE_PROVENANCE.md) remain open for the historical patches and images.

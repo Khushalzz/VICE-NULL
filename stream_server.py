@@ -1517,7 +1517,7 @@ def main(
 
             print(f"TUNNELS video={video} audio={audio} control={control}", flush=True)
             if mode == "verify":
-                verify_root = Path(__file__).resolve().parent / "artifacts/verify-v2"
+                verify_root = Path(os.environ.get("VI_CLOUD_OUTPUT_DIR") or ROOT / "artifacts") / "verify-v2"
                 verify_root.mkdir(parents=True, exist_ok=True)
                 out_dir = Path(tempfile.mkdtemp(prefix="run-", dir=verify_root))
                 print(f"Verification artifacts: {out_dir}", flush=True)
@@ -1526,7 +1526,7 @@ def main(
             elif mode == "victory-check" or record_play:
                 prefix = app_kind if app_kind in ("leonida", "larp", "nativ64") else "victory"
                 category = f"{prefix}-play" if record_play else f"{prefix}-check"
-                artifact_root = Path(__file__).resolve().parent / "artifacts" / category
+                artifact_root = Path(os.environ.get("VI_CLOUD_OUTPUT_DIR") or ROOT / "artifacts") / category
                 artifact_root.mkdir(parents=True, exist_ok=True)
                 out_dir = Path(tempfile.mkdtemp(prefix="run-", dir=artifact_root))
                 print(f"{app_kind} launch artifacts: {out_dir}", flush=True)

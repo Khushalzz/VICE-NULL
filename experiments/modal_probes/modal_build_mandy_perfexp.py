@@ -16,7 +16,7 @@ from pathlib import Path
 
 import modal
 
-GT = Path(__file__).resolve().parent.parent
+GT = Path(__file__).resolve().parents[2]
 app = modal.App("vi-cloud-mandy-perfexp-builder")
 cache_vol = modal.Volume.from_name("vi-cloud-rust-cache", create_if_missing=True)
 
@@ -129,10 +129,23 @@ def build_leonida():
 
 @app.local_entrypoint()
 def main():
-    src = GT / "mandy-perfexp/d3d12"
+    candidates = (
+        GT / "mandy-perfexp/d3d12",
+        GT / "local-builds/mandy-perfexp/d3d12",
+        GT / "experiments/mandy-perfexp/d3d12",
+    )
+    if os.environ.get("VI_CLOUD_ASSET_PARENT"):
+        candidates = (Path(os.environ["VI_CLOUD_ASSET_PARENT"]) / "mandy-perfexp/d3d12", *candidates)
+    src = next((p for p in candidates if (p / "Cargo.toml").is_file()), None)
+    if src is None:
+        raise FileNotFoundError("Supply an authorized perfexp source tree")
     LOCAL_TAR.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(LOCAL_TAR, "w:gz") as tf:
-        tf.add(src, arcname="d3d12")
+        def source_only(entry):
+            if entry.issym() or entry.islnk() or set(Path(entry.name).parts) & {"target", ".git", ".env"}:
+                return None
+            return entry
+        tf.add(src, arcname="d3d12", filter=source_only)
     print(f"TAR_OK path={LOCAL_TAR} bytes={LOCAL_TAR.stat().st_size}", flush=True)
     t0 = time.monotonic()
     with cache_vol.batch_upload(force=True) as batch:

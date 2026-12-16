@@ -1163,7 +1163,7 @@ if __name__ == "__main__":
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--frames", type=int, default=300)
-    ap.add_argument("--out-dir", default=str(Path(__file__).resolve().parent / "artifacts/client-v2"))
+    ap.add_argument("--out-dir", default=str(Path(os.environ.get("VI_CLOUD_OUTPUT_DIR") or Path(__file__).resolve().parent / "artifacts") / "client-v2"))
     args = ap.parse_args()
 
     def split_hp(val):

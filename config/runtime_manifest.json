@@ -33,5 +33,7 @@
   "runtime_patch_sha256": "9cf3c9e7ce379800c6661301f9c125dfd306e0699f8df479f6a8b64fbe0380e4",
   "victory_executable": "VIctory-NVIDIA/target/release/victory.exe",
   "vkd3d_commit": "71cae091b06571e51446cf2a937f0b04c237c04d",
-  "wsi_commit": "cb898f876f39622700c3435b99006c2a99932913"
+  "wsi_commit": "cb898f876f39622700c3435b99006c2a99932913",
+  "source_catalog": "runtimes/manifest.json",
+  "local_build_root": "local-builds"
 }
