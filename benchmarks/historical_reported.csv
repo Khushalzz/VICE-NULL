@@ -1,0 +1,7 @@
+sample,metric,value,unit,evidence_status,source
+l40s_single_frame,total_frame_time,185.0,ms,historical_reported,docs/PERFORMANCE_RESEARCH.md
+l40s_single_frame,gpu_busy,23.8,ms,historical_reported,docs/PERFORMANCE_RESEARCH.md
+l40s_single_frame,title_handoff_during_gpu_idle,70.5,ms,historical_reported,docs/PERFORMANCE_RESEARCH.md
+l40s_single_frame,submission_during_gpu_idle,90.7,ms,historical_reported,docs/PERFORMANCE_RESEARCH.md
+copyback_ten_frames,baseline_copy_mapped,771,ms,historical_reported,README.md
+copyback_ten_frames,changed_page_copy_mapped,152,ms,historical_reported,README.md

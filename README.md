@@ -42,6 +42,21 @@ integration — **no game executables, archives, keys, or proprietary DLLs**.
 
 ---
 
+## Research repository map
+
+| Directory | Scope |
+| --- | --- |
+| [`compatibility/`](compatibility/) | Runtime interoperability research and clearance boundaries |
+| [`cloud/`](cloud/) | Cloud streaming infrastructure and component map |
+| [`architecture/`](architecture/) | GPU, CPU, memory and synchronization research |
+| [`benchmarks/`](benchmarks/) | Reproducible synthetic tests and historical evidence |
+| [`patches/`](patches/) | Patch registry and license-verification requirements |
+| [`research/`](research/) | Findings, methodology, development history and negative results |
+| [`docs/`](docs/) | Technical documentation, diagrams and audit records |
+| [`tests/`](tests/) | Independent offline automated validation |
+
+This is an incremental organization of the private research archive, not a public-release sign-off. Existing source locations, launcher commands, screenshots and figures remain intact. The public export must contain only reviewed materials; see the [security and redistribution audit](docs/SECURITY_AND_REDISTRIBUTION_AUDIT.md).
+
 ## Research pillars
 
 | 01 / GTA VI compatibility | 02 / Cloud gaming | 03 / GPU & systems architecture |
