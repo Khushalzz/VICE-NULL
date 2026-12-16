@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "scope": "script inputs only",
+  "runtime": {
+    "base": "nvidia/cuda:12.4.1-base-ubuntu22.04",
+    "wine_distribution": "proton-11.0-3",
+    "wine_server_source": "957ac7cfa4f533fe995b3cccdddf9646b25f16f0",
+    "dxvk": "3.2",
+    "vkd3d_proton": "71cae091b06571e51446cf2a937f0b04c237c04d",
+    "vulkan_headers": "d277a0a3cda9c682708c93279f0c72cd6b0ae3f3",
+    "wsi_before_changes": "cb898f876f39622700c3435b99006c2a99932913",
+    "meson": "1.12.1",
+    "llvm_mingw": "20260908"
+  },
+  "cross_builder": {
+    "base": "Debian slim with Python 3.11",
+    "rust": "1.98.1",
+    "target": "x86_64-pc-windows-msvc",
+    "profile": "play",
+    "features": [
+      "diagnostics"
+    ],
+    "llvm_major": 20,
+    "cargo_xwin_version": null
+  },
+  "native": {
+    "rust_toolchain_file": "1.100.1",
+    "packaged_build_toolchain": null
+  }
+}
