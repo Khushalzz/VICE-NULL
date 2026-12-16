@@ -26,3 +26,11 @@ The external runtime projects and the upstream Wine, Vulkan WSI, VKD3D-Proton an
 ## Pending evidence
 
 Recover local agent transcripts and patch history; identify exact models where known; attribute individual changes only when evidence supports the assignment. Redact credentials, account identifiers, private paths and non-redistributable material before publication. Do not publish raw transcripts merely to demonstrate transparency.
+
+## Commit-level attribution
+
+Credit the AI system that actually contributed to each new change. Use the agent's documented `Co-authored-by` identity when available; otherwise record `Assisted-by: <system name>` in the commit message and describe the assistance here. Do not invent email addresses, impersonate vendor accounts, or assign authorship to systems that did not contribute to that change.
+
+For work actually performed with Codex, retain its configured attribution trailer (for example, `Co-authored-by: Codex <noreply@openai.com>`). This is a documented Codex attribution convention, not a guarantee of a GitHub contributor-graph entry. For ChatGPT, Google Antigravity (AGY), Muse Ember and ChatGPT dot, use their verified agent-provided identity if available; otherwise use the named assistance trailer. GitHub requires an account-associated email for contribution credit; see [GitHub's co-author documentation](https://docs.github.com/en/pull-requests/how-tos/commit-changes/creating-a-commit-with-multiple-authors).
+
+Existing commit history is preserved. Historical AI assistance is credited above without inventing commit-specific authorship or implying vendor participation or endorsement.
