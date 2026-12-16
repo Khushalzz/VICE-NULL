@@ -1,0 +1,41 @@
+diff --git a/crates/leonida-gpu/src/host.rs b/crates/leonida-gpu/src/host.rs
+index cf7893a..c9822dd 100644
+--- a/crates/leonida-gpu/src/host.rs
++++ b/crates/leonida-gpu/src/host.rs
+@@ -12004,7 +12004,7 @@ impl HostList {
+         let at = at.min(deferred.copies.len());
+         deferred
+             .copies
+-            .splice(at..at, found.into_iter().map(|(shadow, from, to)| Step::Refresh(shadow, from as usize, (to - from) as usize)));
++            .splice(at..at, found.into_iter().filter(|(shadow, _, _)| !(placed_no_refresh() && shadow.title_in_place())).map(|(shadow, from, to)| Step::Refresh(shadow, from as usize, (to - from) as usize)));
+     }
+ 
+     /// Only after the list's last submission finished (every one is waited
+@@ -12997,9 +12997,11 @@ impl HostList {
+         let _ = ask;
+         let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len);
+         if deferred.refreshed.insert(key) {
+-            deferred
+-                .copies
+-                .push(Step::Refresh(shadow.clone(), address, len));
++            if !(placed_no_refresh() && shadow.title_in_place()) {
++                deferred
++                    .copies
++                    .push(Step::Refresh(shadow.clone(), address, len));
++            }
+             #[cfg(feature = "diagnostics")]
+             if crate::heapfeed::check_on() {
+                 deferred.reads.note(address as u64, len as u64, ask);
+@@ -20459,3 +20461,12 @@ impl HostList {
+     ) {
+     }
+ }
++
++/// Experiment (default off, `LEONIDA_PLACED_NO_REFRESH=1`): a list that uses
++/// a title-in-place copy (the card reads the title's own memory there, so a
++/// refresh copies nothing) holds the copy without recording a refresh step
++/// for it. After VIctory-SandBar's `VICTORY_PLACED_NO_REFRESH`.
++fn placed_no_refresh() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LEONIDA_PLACED_NO_REFRESH").is_some_and(|v| v == "1"))
++}

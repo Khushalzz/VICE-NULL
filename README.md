@@ -266,8 +266,8 @@ Verified by CPU-only and single-capability probes before spending GPU runs:
 
 In addition to the launcher/streaming infrastructure in this repo, nine
 experimental patches (`01–09`) plus changed-page `texback` (`LEONIDA_TEXBACK_PARTIAL`)
-were built and evaluated on top of Mandy (`mandy-perfexp` / `mandy-biggain-exp`)
-and Wine:
+were prototyped on top of Mandy (`mandy-perfexp` / `mandy-biggain-exp`)
+and Wine. Activation and validation vary. See the [private patch archive](patches/mandy/README.md) for original diffs, exact preimages and release blockers:
 
 | ID | File / Area | Switch | Engineering Change & Measured Outcome |
 | --- | --- | --- | --- |
@@ -277,7 +277,7 @@ and Wine:
 | **03** | `03-texback-subpartial.patch` | `LEONIDA_TEXBACK_SUBPARTIAL=1` | Restricts linear-texture diff/writeback to producer-named subresource row ranges (`10/10` local `texback` unit tests pass; `0` linear hits on GTA VI textures). |
 | **04** | `04-placed-no-refresh.patch` | `LEONIDA_PLACED_NO_REFRESH=1` | Omits redundant no-op refresh steps for in-place title copies. |
 | **05** | `05-land-coherent.patch` | `LEONIDA_LAND_COHERENT=1` | Experimental coherent-set filter. **Keep OFF:** skips merges outside the 64 KiB coherent set by dropping writes rather than deferring (`57,216` dropped pieces in `run-7hoz87t0`, broke responsiveness). |
-| **06** | `06-cpusets-affinity.patch` | `LEONIDA_CPUSETS_AFFINITY=1` | Translates Windows `SetThreadSelectedCpuSets` / `SetProcessDefaultCpuSets` (no-ops under Wine) into thread affinity masks (moved from `#[cfg(feature = "vodka")]` to `kernel.rs` after binary-string audit caught missing symbols). |
+| **06** | `06-cpusets-affinity.patch` | `LEONIDA_CPUSETS_AFFINITY=1` | Translates Windows `SetThreadSelectedCpuSets` / `SetProcessDefaultCpuSets` (no-ops under Wine) into affinity masks. The original was feature-gated out of the play build; the later `kernel.rs` relocation was source-only at recovery. |
 | **07** | `07-apu-async.patch` | `LEONIDA_APU_ASYNC=1` | Moves Opus decode + conversion off the title mixer thread into a bounded sharded pool (`try_send` fix eliminated a `State`-lock `SyncSender::send` queue deadlock found in Build 1). |
 | **08** | `08-libdeflate-inflate.patch` | `LEONIDA_INFLATE_LIBDEFLATE=1` | Adds `libdeflate` fast-path inflate with `zlib-rs` fallback in `dstorage.rs` (after Darner PR-1005 audit; confirmed in binaries). |
 | **09** | `native/wineserver-view-tree.patch` | `VI_WINESERVER_TREE=1` | **Built in this repo:** backports Wine `3217449b1f` per-process view rbtree onto Proton `wine-11.0-g957ac7cfa4f` (`native/build_modal_runtime.sh`). |

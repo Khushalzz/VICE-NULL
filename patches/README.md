@@ -1,10 +1,10 @@
 # Optimization patch registry
 
-This directory is the admission point for patches with verified provenance and redistribution terms. **No new third-party patch source is admitted by this structural update.**
+This registry distinguishes private archival material from patches cleared for public release. The recovered Mandy series is private research material; do not include it in public exports.
 
 | Patch family | Current location / status |
 | --- | --- |
-| Experimental optimization series 01–08 | [Documented history](../docs/OPTIMIZATION_HISTORY.md); original patch files unavailable in this repository, audit pending |
+| Experimental optimization series 01–08 | [Private archive](mandy/README.md) and [provenance](mandy/PROVENANCE.md); 8/8 originals apply-checked on the saved baseline, not cleared for public redistribution |
 | Wine view-tree backport (09) | [Private archive patch](../native/wineserver-view-tree.patch); upstream LGPL obligations and notices require review |
 | Vulkan WSI modifications | [Private archive native directory](../native/); pinned upstream license and quoted code require review |
 

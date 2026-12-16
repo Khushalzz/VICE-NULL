@@ -1,0 +1,552 @@
+diff --git a/crates/leonida-hle/src/modules/apu.rs b/crates/leonida-hle/src/modules/apu.rs
+index 1add674..e918b1e 100644
+--- a/crates/leonida-hle/src/modules/apu.rs
++++ b/crates/leonida-hle/src/modules/apu.rs
+@@ -19,7 +19,8 @@ use std::alloc::Layout;
+ use std::collections::{HashMap, VecDeque};
+ use std::ffi::c_void;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+-use std::sync::{Arc, Mutex, OnceLock, RwLock};
++use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
++use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
+ 
+ use opus_pure::OpusDecoder;
+ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+@@ -158,6 +159,13 @@ struct State {
+     dequeued: u32,
+     /// A packet's decoded samples, kept between packets: not 46 KB allocated and zeroed per `PROCESS`.
+     pcm: Vec<f32>,
++    /// Async decode (`LEONIDA_APU_ASYNC`, experiment, default off): whether
++    /// each queued result is ready to dequeue, its ticket, whether each
++    /// stream decodes on the pool, and the pool itself (made on first use).
++    ready: VecDeque<bool>,
++    tickets: VecDeque<u64>,
++    async_streams: Vec<bool>,
++    pool: Option<Arc<Pool>>,
+ }
+ 
+ // SAFETY: `memory` and `event` are owned by `Connection` and freed only in
+@@ -222,6 +230,356 @@ fn lock(c: &Connection) -> std::sync::MutexGuard<'_, State> {
+     c.state.lock().unwrap_or_else(|e| e.into_inner())
+ }
+ 
++/// Async decode (`LEONIDA_APU_ASYNC=1`, experiment after larp-amd PR-1163;
++/// off unless set to exactly `1`): Opus decode and conversion for a stream
++/// run on a bounded pool of decoder workers instead of inline on the
++/// title's mixer thread. Jobs shard by stream, so one stream's commands
++/// always run in order on one worker; its results become ready (and the
++/// connection event is set) only once the worker has written the output
++/// buffer. Converting-only (no decoder) streams stay inline.
++fn apu_async_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LEONIDA_APU_ASYNC").is_some_and(|v| v == "1"))
++}
++
++fn apu_workers() -> usize {
++    std::env::var("LEONIDA_APU_WORKERS")
++        .ok()
++        .and_then(|v| v.trim().parse::<usize>().ok())
++        .unwrap_or(4)
++        .clamp(1, 16)
++}
++
++enum Job {
++    Activate {
++        stream: usize,
++        process: u32,
++        channels: u32,
++        start_pitch: f32,
++    },
++    Deactivate {
++        stream: usize,
++    },
++    Reset {
++        stream: usize,
++        decoder_only: bool,
++    },
++    Process {
++        stream: usize,
++        ticket: u64,
++        packet: Vec<u8>,
++        first_frame: u32,
++        frame_count: u32,
++        target_pitch: f32,
++        pitch_ramp: f32,
++        flush: bool,
++        output: usize,
++        output_length: u32,
++        input_length: u32,
++    },
++}
++
++struct Pool {
++    txs: Vec<SyncSender<Job>>,
++}
++
++impl Pool {
++    fn tx(&self, stream: usize) -> &SyncSender<Job> {
++        &self.txs[stream % self.txs.len()]
++    }
++}
++
++fn make_pool(connection: &Arc<Connection>) -> Arc<Pool> {
++    tracing::info!(workers = apu_workers(), "audio decoder: worker pool made (LEONIDA_APU_ASYNC)");
++    let mut txs = Vec::new();
++    for i in 0..apu_workers() {
++        let (tx, rx) = sync_channel::<Job>(64);
++        txs.push(tx);
++        let weak = Arc::downgrade(connection);
++        let _ = std::thread::Builder::new().name(format!("leonida-apu-{i}")).spawn(move || apu_worker(rx, weak));
++    }
++    Arc::new(Pool { txs })
++}
++
++/// A worker's finished command, written into its queued result.
++#[derive(Clone, Copy)]
++struct Done {
++    error: HRESULT,
++    frames: u32,
++    output_length: u32,
++    pitch: f32,
++    state: u32,
++    state_data: u64,
++}
++
++impl Done {
++    fn ok() -> Done {
++        Done {
++            error: S_OK,
++            frames: 0,
++            output_length: 0,
++            pitch: 1.0,
++            state: 0,
++            state_data: 0,
++        }
++    }
++}
++
++fn apu_complete(connection: &Connection, ticket: u64, done: Done) {
++    {
++        let mut state = lock(connection);
++        let Some(pos) = state.tickets.iter().position(|&t| t == ticket) else {
++            return;
++        };
++        if let Some(result) = state.results.get_mut(pos) {
++            result.error = done.error;
++            result.frames = done.frames;
++            result.output_length = done.output_length;
++            result.pitch = done.pitch;
++            result.state = done.state;
++            result.state_data = done.state_data;
++        }
++        if pos < state.ready.len() {
++            state.ready[pos] = true;
++        }
++    }
++    if !connection.event.is_null() {
++        // SAFETY: our event.
++        unsafe { SetEvent(connection.event) };
++    }
++}
++
++/// Writes `bytes` into a title output buffer at `output` (bounded by the
++/// caller to `output_length`).
++fn apu_write(output: usize, bytes: &[u8]) {
++    if output != 0 && !bytes.is_empty() {
++        // SAFETY: the title's output buffer for this command, held until
++        // its result is dequeued.
++        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), output as *mut u8, bytes.len()) };
++    }
++}
++
++/// The decoding-alone half of a worker's process command, as [`process`]
++/// but into owned bytes first.
++#[allow(clippy::too_many_arguments)]
++fn worker_decode_only(
++    stream: &mut Stream,
++    options: u32,
++    packet: &[u8],
++    first_frame: u32,
++    frame_count: u32,
++    output_length: u32,
++    pcm: &mut Vec<f32>,
++    done: &mut Done,
++) -> Vec<u8> {
++    let Some(decoder) = &mut stream.decoder else {
++        done.error = INVALID_STREAM;
++        return Vec::new();
++    };
++    let channels = decoder.channels();
++    if packet.is_empty() {
++        done.error = E_INVALIDARG;
++        return Vec::new();
++    }
++    if pcm.len() < MAX_FRAMES * channels {
++        pcm.resize(MAX_FRAMES * channels, 0.0);
++    }
++    let pcm = &mut pcm[..MAX_FRAMES * channels];
++    let Ok(decoded) = decoder.decode(packet, MAX_FRAMES, pcm) else {
++        done.error = BAD_PACKET;
++        return Vec::new();
++    };
++    let first = (first_frame as usize).min(decoded);
++    let frames = (decoded - first)
++        .min(frame_count as usize)
++        .min(output_length as usize / (4 * channels));
++    let kept = &pcm[first * channels..(first + frames) * channels];
++    let mut bytes = Vec::with_capacity(frames * channels * 4);
++    if options & DEINTERLEAVED_OUTPUT != 0 && channels == 2 {
++        for &sample in kept.iter().step_by(2) {
++            bytes.extend_from_slice(&sample.to_le_bytes());
++        }
++        for &sample in kept.iter().skip(1).step_by(2) {
++            bytes.extend_from_slice(&sample.to_le_bytes());
++        }
++    } else {
++        for &sample in kept {
++            bytes.extend_from_slice(&sample.to_le_bytes());
++        }
++    }
++    done.frames = frames as u32;
++    done.output_length = bytes.len() as u32;
++    bytes
++}
++
++/// The converting half of a worker's process command, as
++/// [`Stream::convert`] but into owned bytes.
++#[allow(clippy::too_many_arguments)]
++fn worker_convert(
++    connection: &Connection,
++    stream: &mut Stream,
++    packet: &[u8],
++    first_frame: u32,
++    frame_count: u32,
++    target_pitch: f32,
++    pitch_ramp: f32,
++    flush: bool,
++    output_length: u32,
++    pcm: &mut Vec<f32>,
++    done: &mut Done,
++) -> Vec<u8> {
++    let command = Process {
++        id: CommandId {
++            kind: PROCESS,
++            stream: 0,
++            sequence: 0,
++            options: if flush { FLUSH } else { 0 },
++            context: 0,
++        },
++        pitch_ramp,
++        target_pitch,
++        first_frame,
++        frame_count,
++        input_length: packet.len() as u32,
++        input: packet.as_ptr(),
++        output_length,
++        output: std::ptr::null_mut(),
++    };
++    let mut frames = Vec::new();
++    if !stream.input_frames(connection.options, &command, packet, pcm, &mut frames) {
++        done.error = BAD_PACKET;
++        return Vec::new();
++    }
++    let Some(converter) = &mut stream.converter else {
++        done.error = INVALID_STREAM;
++        return Vec::new();
++    };
++    let channels = converter.channels;
++    let pending = converter.input.len() / channels;
++    converter.input.extend_from_slice(&frames);
++    let used = converter.run(target_pitch, pitch_ramp).min(pending + frames.len() / channels);
++    let chunk = connection.chunk;
++    let deinterleaved = connection.options & DEINTERLEAVED_OUTPUT != 0 && channels == 2;
++    let ready = converter.output.len() / channels;
++    let mut give = if ready >= chunk {
++        chunk
++    } else if flush {
++        ready
++    } else {
++        0
++    };
++    let room = output_length as usize / 4;
++    give = give.min(if deinterleaved {
++        room.saturating_sub(chunk).min(chunk)
++    } else {
++        room / channels
++    });
++    let written = if deinterleaved { chunk + give } else { give * channels };
++    let mut samples = vec![0f32; written];
++    if give > 0 {
++        for i in 0..give {
++            for c in 0..channels {
++                let at = if deinterleaved { c * chunk + i } else { i * channels + c };
++                samples[at] = converter.output.pop_front().unwrap_or(0.0);
++            }
++        }
++    }
++    let left = converter.output.len() / channels;
++    let kept = converter.input.len() / channels;
++    done.frames = give as u32;
++    done.output_length = if give == 0 { 0 } else { (written * 4) as u32 };
++    done.pitch = converter.pitch;
++    done.state = (if give > 0 { OUTPUT_READY } else { 0 })
++        | if left >= chunk { MORE_OUTPUT_AVAILABLE } else { NEED_MORE_INPUT };
++    let field = |v: usize| (v as u64).min(0xffff);
++    done.state_data = field(left) | field(used) << 16 | field(kept) << 48;
++    let mut bytes = Vec::with_capacity(samples.len() * 4);
++    for sample in &samples {
++        bytes.extend_from_slice(&sample.to_le_bytes());
++    }
++    bytes
++}
++
++fn apu_worker(rx: Receiver<Job>, weak: Weak<Connection>) {
++    let mut streams: HashMap<usize, Stream> = HashMap::new();
++    let mut pcm: Vec<f32> = Vec::new();
++    while let Ok(job) = rx.recv() {
++        match job {
++            Job::Activate {
++                stream,
++                process,
++                channels,
++                start_pitch,
++            } => {
++                if let Some(s) = Stream::new(process, channels, start_pitch) {
++                    streams.insert(stream, s);
++                }
++            }
++            Job::Deactivate { stream } => {
++                streams.remove(&stream);
++            }
++            Job::Reset {
++                stream,
++                decoder_only,
++            } => {
++                if let Some(s) = streams.get_mut(&stream) {
++                    s.reset(decoder_only);
++                }
++            }
++            Job::Process {
++                stream,
++                ticket,
++                packet,
++                first_frame,
++                frame_count,
++                target_pitch,
++                pitch_ramp,
++                flush,
++                output,
++                output_length,
++                input_length,
++            } => {
++                let Some(connection) = weak.upgrade() else {
++                    continue;
++                };
++                let mut done = Done::ok();
++                let Some(s) = streams.get_mut(&stream) else {
++                    done.error = INVALID_STREAM;
++                    apu_complete(&connection, ticket, done);
++                    continue;
++                };
++                if output == 0 || packet.is_empty() {
++                    done.error = E_INVALIDARG;
++                    apu_complete(&connection, ticket, done);
++                    continue;
++                }
++                let bytes = if s.converter.is_none() {
++                    worker_decode_only(s, connection.options, &packet, first_frame, frame_count, output_length, &mut pcm, &mut done)
++                } else {
++                    worker_convert(
++                        &connection,
++                        s,
++                        &packet,
++                        first_frame,
++                        frame_count,
++                        target_pitch,
++                        pitch_ramp,
++                        flush,
++                        output_length,
++                        &mut pcm,
++                        &mut done,
++                    )
++                };
++                let _ = input_length;
++                if done.error == S_OK {
++                    apu_write(output, &bytes);
++                }
++                apu_complete(&connection, ticket, done);
++            }
++        }
++    }
++}
++
+ pub extern "system" fn XApuConnect(
+     input: *const ConnectInput,
+     output: *mut ConnectOutput,
+@@ -306,6 +664,10 @@ pub extern "system" fn XApuConnect(
+             commands: 0,
+             dequeued: 0,
+             pcm: Vec::new(),
++            ready: VecDeque::new(),
++            tickets: VecDeque::new(),
++            async_streams: vec![false; streams],
++            pool: None,
+         }),
+     });
+     let id = register(connection);
+@@ -362,7 +724,19 @@ pub extern "system" fn XApuEnqueueCommand(
+         input_length: 0,
+         input: std::ptr::null(),
+     };
+-    let State { streams, pcm, .. } = &mut *state;
++    let ticket = state.commands.wrapping_add(1) as u64;
++    let is_async = state.async_streams.get(stream).copied().unwrap_or(false);
++    if apu_async_on() && connection.process != CONVERT_PCM && state.pool.is_none() {
++        state.pool = Some(make_pool(&connection));
++    }
++    let pool = state.pool.clone();
++    let mut async_pending = false;
++    let State {
++        streams,
++        pcm,
++        async_streams,
++        ..
++    } = &mut *state;
+     let slot = &mut streams[stream];
+     match id.kind {
+         ACTIVATE => {
+@@ -370,8 +744,25 @@ pub extern "system" fn XApuEnqueueCommand(
+             let activate = unsafe { command.cast::<Activate>().read_unaligned() };
+             let (channels, start_pitch) = (activate.channels, activate.start_pitch);
+             tracing::debug!(stream, channels, start_pitch, "audio stream activated");
+-            result.error = if slot.is_some() {
++            result.error = if slot.is_some() || async_streams[stream] {
+                 ALREADY_ACTIVE
++            } else if pool.is_some() && Stream::new(connection.process, channels, start_pitch).is_some() {
++                // Non-blocking send (Leonida fix): this thread holds the
++                // State lock the worker needs to complete jobs, so a
++                // blocking send on a full shard deadlocks the pool.
++                match pool.as_ref().unwrap().tx(stream).try_send(Job::Activate {
++                    stream,
++                    process: connection.process,
++                    channels,
++                    start_pitch,
++                }) {
++                    Ok(()) => {
++                        async_streams[stream] = true;
++                        S_OK
++                    }
++                    Err(std::sync::mpsc::TrySendError::Full(_)) => QUEUE_FULL,
++                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => E_INVALIDARG,
++                }
+             } else {
+                 match Stream::new(connection.process, channels, start_pitch) {
+                     Some(s) => {
+@@ -382,9 +773,24 @@ pub extern "system" fn XApuEnqueueCommand(
+                 }
+             };
+         }
+-        DEACTIVATE => *slot = None,
++        DEACTIVATE => {
++            if async_streams[stream] {
++                if let Some(pool) = &pool {
++                    let _ = pool.tx(stream).try_send(Job::Deactivate { stream });
++                }
++                async_streams[stream] = false;
++            }
++            *slot = None;
++        }
+         RESET => {
+-            if let Some(s) = slot {
++            if is_async {
++                if let Some(pool) = &pool {
++                    let _ = pool.tx(stream).try_send(Job::Reset {
++                        stream,
++                        decoder_only: id.options & RESET_DECODER != 0,
++                    });
++                }
++            } else if let Some(s) = slot {
+                 s.reset(id.options & RESET_DECODER != 0);
+             }
+         }
+@@ -392,13 +798,43 @@ pub extern "system" fn XApuEnqueueCommand(
+         PROCESS => {
+             // SAFETY: a process command is this struct.
+             let command = unsafe { command.cast::<Process>().read_unaligned() };
+-            match slot {
+-                Some(Stream {
+-                    decoder: Some(d),
+-                    converter: None,
+-                }) => process(d, connection.options, &command, &mut result, pcm),
+-                Some(s) => s.convert(&connection, &command, &mut result, pcm),
+-                None => result.error = INVALID_STREAM,
++            if is_async && pool.is_some() {
++                result.input = command.input;
++                result.input_length = command.input_length;
++                result.output = command.output;
++                if command.input.is_null() || command.output.is_null() || command.input_length == 0 {
++                    result.error = E_INVALIDARG;
++                } else {
++                    // SAFETY: the title's packet in its connection memory.
++                    let packet = unsafe { std::slice::from_raw_parts(command.input, command.input_length as usize) }.to_vec();
++                    let job = Job::Process {
++                        stream,
++                        ticket,
++                        packet,
++                        first_frame: command.first_frame,
++                        frame_count: command.frame_count,
++                        target_pitch: command.target_pitch,
++                        pitch_ramp: command.pitch_ramp,
++                        flush: command.id.options & FLUSH != 0,
++                        output: command.output as usize,
++                        output_length: command.output_length,
++                        input_length: command.input_length,
++                    };
++                    match pool.as_ref().unwrap().tx(stream).try_send(job) {
++                        Ok(()) => async_pending = true,
++                        Err(std::sync::mpsc::TrySendError::Full(_)) => result.error = QUEUE_FULL,
++                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => result.error = E_INVALIDARG,
++                    }
++                }
++            } else {
++                match slot {
++                    Some(Stream {
++                        decoder: Some(d),
++                        converter: None,
++                    }) => process(d, connection.options, &command, &mut result, pcm),
++                    Some(s) => s.convert(&connection, &command, &mut result, pcm),
++                    None => result.error = INVALID_STREAM,
++                }
+             }
+         }
+         _ => return INVALID_COMMAND,
+@@ -406,11 +842,13 @@ pub extern "system" fn XApuEnqueueCommand(
+     state.queued[stream] += 1;
+     state.commands = state.commands.wrapping_add(1);
+     state.results.push_back(result);
++    state.tickets.push_back(if async_pending { ticket } else { 0 });
++    state.ready.push_back(!async_pending);
+     if !total.is_null() {
+         // SAFETY: optional out parameter; title pointers need not be aligned.
+         unsafe { total.write_unaligned(state.commands) };
+     }
+-    if id.options & SIGNAL != 0 && !connection.event.is_null() {
++    if !async_pending && id.options & SIGNAL != 0 && !connection.event.is_null() {
+         // SAFETY: our event.
+         unsafe { SetEvent(connection.event) };
+     }
+@@ -757,9 +1195,12 @@ pub extern "system" fn XApuDequeueResult(handle: *mut Connection, out: *mut ApuR
+         return E_INVALIDARG;
+     };
+     let mut state = lock(&connection);
+-    let Some(result) = state.results.pop_front() else {
++    if state.results.is_empty() || !state.ready.front().copied().unwrap_or(true) {
+         return PENDING_RESULTS;
+-    };
++    }
++    let result = state.results.pop_front().unwrap();
++    state.ready.pop_front();
++    state.tickets.pop_front();
+     let stream = result.id.stream as usize;
+     state.queued[stream] -= 1;
+     state.dequeued = state.dequeued.wrapping_add(1);

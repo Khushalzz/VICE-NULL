@@ -1,0 +1,167 @@
+diff --git a/crates/leonida-gpu/src/shadow.rs b/crates/leonida-gpu/src/shadow.rs
+index ef03d45..8301b39 100644
+--- a/crates/leonida-gpu/src/shadow.rs
++++ b/crates/leonida-gpu/src/shadow.rs
+@@ -428,6 +428,17 @@ pub(crate) struct Shadow {
+     lines: Option<Lines>,
+     /// Per-64 KiB piece validity bits for [`crate::gpuring`] GPU-side snapshots.
+     snap_valid: Mutex<Vec<u64>>,
++    /// Coherent-landing set (`LEONIDA_LAND_COHERENT`, experiment, default
++    /// off): 64 KiB blocks of this copy whose shader writes are landed back
++    /// into title memory. A block joins when a refresh asks for bytes around
++    /// flight writes over it (the title is contending for the block);
++    /// blocks outside the set are not landed and the card copy stays the
++    /// current one for GPU readers. After VIctory-SandBar's
++    /// `VICTORY_POOL_COHERENT`. Grows only; past the cap
++    /// (`coherent_all`) everything lands, as before the switch.
++    coherent: Mutex<Vec<bool>>,
++    coherent_all: std::sync::atomic::AtomicBool,
++    coherent_bytes: AtomicU64,
+ }
+ 
+ /// Bytes of a fed heap's host heap below its copy's buffer: two 64 KiB
+@@ -5924,6 +5935,9 @@ impl Shadow {
+             fed: false,
+             lines: None,
+             snap_valid: Mutex::default(),
++            coherent: Mutex::default(),
++            coherent_all: Default::default(),
++            coherent_bytes: AtomicU64::new(0),
+         }
+     }
+ 
+@@ -6878,6 +6892,14 @@ impl Shadow {
+                 .filter(|&(a, e)| a < to && e > from)
+                 .collect();
+             if !busy.is_empty() {
++                // A refresh asking around flight writes is the title
++                // contending for those blocks: they join the coherent set
++                // (`LEONIDA_LAND_COHERENT`), so their shader writes land.
++                if coherent_on() {
++                    for &(a, e) in &busy {
++                        self.coherent_join(a.max(from), e.min(to));
++                    }
++                }
+                 // Around ranges shaders are writing: the gaps, each as below
+                 // (in the world most submissions have such ranges; copying the
+                 // gaps whole cost ~1 s per frame).
+@@ -8094,6 +8116,82 @@ impl Shadow {
+         }
+         held
+     }
++
++    /// Joins the 64 KiB blocks covering `[from, to)` (title addresses) to
++    /// this copy's coherent set (`LEONIDA_LAND_COHERENT`). Past the cap
++    /// (`LEONIDA_LAND_COHERENT_MAX_MB`, 256 MiB of joined blocks) every
++    /// block lands, as before the switch.
++    pub(crate) fn coherent_join(&self, from: usize, to: usize) {
++        if self.coherent_all.load(Ordering::Relaxed) {
++            return;
++        }
++        let start = self.start as usize;
++        let Some(first) = (from.max(start) - start).checked_div(1 << 16) else { return };
++        let last = (to.min(self.start as usize + self.len as usize).saturating_sub(start + 1)) >> 16;
++        if to <= from.max(start) {
++            return;
++        }
++        let mut set = self.coherent.lock().unwrap_or_else(|e| e.into_inner());
++        if set.len() <= last {
++            set.resize(last + 1, false);
++        }
++        let mut joined = 0u64;
++        for block in first..=last {
++            if !set[block] {
++                set[block] = true;
++                joined += 1 << 16;
++            }
++        }
++        drop(set);
++        if joined > 0 {
++            let cap = coherent_cap();
++            if self.coherent_bytes.fetch_add(joined, Ordering::Relaxed) + joined > cap {
++                self.coherent_all.store(true, Ordering::Relaxed);
++            }
++        }
++    }
++
++    /// Whether shader writes in the 64 KiB block holding title `address`
++    /// are landed back into title memory (`LEONIDA_LAND_COHERENT`): outside
++    /// the set, no. Inside it, on the cap, or off the copy's range, yes.
++    pub(crate) fn coherent_allows(&self, address: usize) -> bool {
++        if self.coherent_all.load(Ordering::Relaxed) {
++            return true;
++        }
++        let start = self.start as usize;
++        let Some(offset) = address.checked_sub(start) else { return true };
++        if offset as u64 >= self.len {
++            return true;
++        }
++        let block = offset >> 16;
++        self.coherent
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .get(block)
++            .copied()
++            .unwrap_or(false)
++            || self.coherent_all.load(Ordering::Relaxed)
++    }
++}
++
++/// Whether coherent landing is on (`LEONIDA_LAND_COHERENT=1`; off unless
++/// set to exactly `1`). Off: every block lands, as before.
++pub(crate) fn coherent_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LEONIDA_LAND_COHERENT").is_some_and(|v| v == "1"))
++}
++
++/// Joined coherent bytes past which every block lands
++/// (`LEONIDA_LAND_COHERENT_MAX_MB`, 256 MiB unless set).
++fn coherent_cap() -> u64 {
++    static CAP: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    *CAP.get_or_init(|| {
++        std::env::var("LEONIDA_LAND_COHERENT_MAX_MB")
++            .ok()
++            .and_then(|v| v.trim().parse::<u64>().ok())
++            .unwrap_or(256)
++            << 20
++    })
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/leonida-gpu/src/land.rs b/crates/leonida-gpu/src/land.rs
+index a1913d8..58c7c5b 100644
+--- a/crates/leonida-gpu/src/land.rs
++++ b/crates/leonida-gpu/src/land.rs
+@@ -729,6 +729,9 @@ impl Notes {
+ /// Pieces whose differing bytes title memory held already ([`piece_at`]), since the start.
+ pub(crate) static SAME: AtomicU64 = AtomicU64::new(0);
+ 
++/// Pieces not landed outside the coherent set (`LEONIDA_LAND_COHERENT`).
++pub(crate) static COHERENT_SKIPPED: AtomicU64 = AtomicU64::new(0);
++
+ /// Lands one piece: `parts` (offsets from and to) of the bytes at `now`,
+ /// which the card wrote, go into title memory from `title` on and into
+ /// `held` ([`crate::safecopy::merge`] says how, and what `take` is). The
+@@ -766,6 +769,22 @@ unsafe fn piece_at(
+     let Some(end) = parts.last().map(|p| p.1) else {
+         return 0;
+     };
++    // Coherent landing (`LEONIDA_LAND_COHERENT`, default off): a piece
++    // outside its copy's coherent set is not put into title memory. The
++    // staged read-back bytes stay in RAM unused, `held` keeps the title's
++    // bytes as its reference, and the piece counts as processed for the
++    // fence behind it. Inside the set, landing is unchanged.
++    if crate::shadow::coherent_on()
++        && !copy.is_null()
++        && !unsafe { (*copy).coherent_allows(title) }
++    {
++        for_pages(title, parts, |_, _| count(stat::PAGES, 1));
++        let n = COHERENT_SKIPPED.fetch_add(1, Ordering::Relaxed) + 1;
++        if n == 1 || n.is_multiple_of(128) {
++            tracing::info!(n, title, "landing skipped outside the coherent set (LEONIDA_LAND_COHERENT)");
++        }
++        return 0;
++    }
+     let prof = profile_on();
+     let t_beside = prof.then(std::time::Instant::now);
+     // From here until the piece is put the runtime changes no mapping: our

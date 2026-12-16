@@ -44,3 +44,7 @@ Backport of upstream Wine commit 3217449b1f (`server: Store per-process` / `memo
 ## NVIDIA Streamline / DLSS (not included)
 
 DLSS Frame Generation needs NVIDIA Streamline SDK DLLs (sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll) plus nvngx_dlssg.dll. These are NVIDIA proprietary binaries under NVIDIA licence (own use only): they are NEVER part of this repository. To enable DLSS-G on RTX 40-series and newer, obtain the Streamline SDK from NVIDIA yourself, place the DLLs in a streamline/ folder next to cloud_runtime.py, and the image build copies them in (see cloud_runtime.local_image). Without the folder, runs simply present without DLSS-G.
+
+## Mandy optimization experiments (patches 01–08)
+
+The [private Mandy archive](../patches/mandy/README.md) includes GPL-3.0-or-later Mandy-derived source diffs, with retained notices and [GPL text](../patches/mandy/LICENSE-GPL-3.0.txt). That material is not covered by the repository's root MIT grant. It includes adaptations referencing VIctory-SandBar, larp-amd, and Darner, which likewise declare GPL-3.0-or-later. Patch 08 references the Apache-2.0 Rust libdeflater/libdeflate-sys wrappers and MIT libdeflate C library, but vendors none of them. See [revisions, attribution and blockers](../patches/mandy/PROVENANCE.md); recovery for private review does not clear public redistribution.

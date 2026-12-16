@@ -1,0 +1,55 @@
+diff --git a/crates/leonida-hle/Cargo.toml b/crates/leonida-hle/Cargo.toml
+index 46292ca..27b5a99 100644
+--- a/crates/leonida-hle/Cargo.toml
++++ b/crates/leonida-hle/Cargo.toml
+@@ -18,6 +18,7 @@ leonida-formats.workspace = true
+ leonida-game.workspace = true
+ opus-pure.workspace = true
+ zlib-rs.workspace = true
++libdeflater = "1.26.1"
+ tracing.workspace = true
+ 
+ [target.'cfg(windows)'.dependencies]
+diff --git a/crates/leonida-hle/src/modules/dstorage.rs b/crates/leonida-hle/src/modules/dstorage.rs
+index 1c8854d..0a5d780 100644
+--- a/crates/leonida-hle/src/modules/dstorage.rs
++++ b/crates/leonida-hle/src/modules/dstorage.rs
+@@ -2080,10 +2080,37 @@ fn glyph_movie(request: &Request) -> Option<&'static [u8]> {
+     super::glyphs::replacement(&file.state.name, request.offset, request.destination_size, super::gameinput::active_family)
+ }
+ 
++/// Inflates a zlib stream into `out`, returning the bytes written.
++/// `LEONIDA_INFLATE_LIBDEFLATE=1` (default off) tries libdeflate first
++/// (Darner PR-1005's `inflate_fast`): one whole-stream call, usually
++/// faster than streaming zlib-rs; any chunk it refuses falls back to
++/// the zlib-rs path below unchanged. libdeflate may write whole words
++/// past the decoded end but never past `out`, and callers use only the
++/// returned count, so the result bytes are identical.
++fn inflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
++    if libdeflate_on() && !out.is_empty() {
++        thread_local! {
++            static DECOMPRESSOR: std::cell::RefCell<libdeflater::Decompressor> =
++                std::cell::RefCell::new(libdeflater::Decompressor::new());
++        }
++        let n = DECOMPRESSOR.with_borrow_mut(|d| d.zlib_decompress(source, out).ok());
++        if let Some(n) = n.filter(|&n| n <= out.len()) {
++            return Ok(n);
++        }
++    }
++    inflate_zlib_rs(source, out)
++}
++
++/// Whether `LEONIDA_INFLATE_LIBDEFLATE=1`, read once.
++fn libdeflate_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var("LEONIDA_INFLATE_LIBDEFLATE").is_ok_and(|v| v.trim() == "1"))
++}
++
+ /// Inflates a zlib stream into `out`, returning the bytes written. A stream
+ /// that ends short of `out` passes: the title's chunks fill it exactly, and
+ /// nothing says that is required.
+-fn inflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
++fn inflate_zlib_rs(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
+     thread_local! {
+         static INFLATE: std::cell::RefCell<zlib_rs::Inflate> =
+             std::cell::RefCell::new(zlib_rs::Inflate::new(true, 15));

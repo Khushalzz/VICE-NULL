@@ -1,0 +1,292 @@
+diff --git a/crates/leonida-gpu/src/texback.rs b/crates/leonida-gpu/src/texback.rs
+index 015a34e..38741a7 100644
+--- a/crates/leonida-gpu/src/texback.rs
++++ b/crates/leonida-gpu/src/texback.rs
+@@ -353,6 +353,85 @@ fn partial() -> bool {
+     crate::toggled!("LEONIDA_TEXBACK_PARTIAL")
+ }
+ 
++/// Experiment (default off, `LEONIDA_TEXBACK_SUBPARTIAL=1`): when the
++/// producer named the subresources that changed ([`Target::subs`] is not
++/// "all") and the layout is linear, land only those subresources' row
++/// ranges in title memory: read, snapshot, diff and write stay inside the
++/// ranges, so unselected mips/slices, row padding and trailing bytes are
++/// never read or written. Anything else falls back to [`write`].
++fn subpartial() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LEONIDA_TEXBACK_SUBPARTIAL").is_some_and(|v| v == "1"))
++}
++
++/// The title-memory row ranges of one linear subresource; `None` outside
++/// the proven-safe case (linear, sampled once, a whole mip outside any
++/// tail, not 3D). Row padding between `width` elements and the pitch is
++/// not part of a range: tiled output never touches it.
++fn sub_ranges(
++    layout: &leonida_formats::texture::Layout,
++    mip: u32,
++    slice: u32,
++) -> Option<Vec<(usize, usize)>> {
++    use leonida_formats::texture::{Dimension, Swizzle};
++    if layout.desc.swizzle != Swizzle::LINEAR
++        || layout.desc.dimension == Dimension::Tex3d
++        || layout.desc.samples != 1
++        || layout.desc.element_bytes == 0
++    {
++        return None;
++    }
++    let m = layout.mips.get(mip as usize)?;
++    if m.tail.is_some() || m.width == 0 || m.height == 0 {
++        return None;
++    }
++    let row = (m.width as usize).checked_mul(layout.desc.element_bytes as usize)?;
++    let mut ranges: Vec<(usize, usize)> = Vec::new();
++    for y in 0..m.height {
++        let start = layout.offset(mip, 0, y, slice).ok()? as usize;
++        let end = start.checked_add(row)?;
++        if end as u64 > layout.size {
++            return None;
++        }
++        match ranges.last_mut() {
++            Some(last) if last.1 == start => last.1 = end,
++            _ => ranges.push((start, end)),
++        }
++    }
++    if ranges.is_empty() { None } else { Some(ranges) }
++}
++
++/// The merged title ranges of the landing's selected subresources, when
++/// some subresource was *not* selected and every selected one is a proven
++/// linear case ([`sub_ranges`]); `None` (fall back) otherwise.
++fn selected_sub_ranges(landing: &Landing) -> Option<Vec<(usize, usize)>> {
++    if landing.mips == 0 || landing.footprints.is_empty() {
++        return None;
++    }
++    let mut selected = 0usize;
++    let mut ranges: Vec<(usize, usize)> = Vec::new();
++    for i in 0..landing.footprints.len() {
++        if !has(landing.subs, i) {
++            continue;
++        }
++        selected += 1;
++        let (mip, slice) = (i as u32 % landing.mips, i as u32 / landing.mips);
++        ranges.extend(sub_ranges(&landing.layout, mip, slice)?);
++    }
++    if selected == 0 || selected == landing.footprints.len() || ranges.is_empty() {
++        return None;
++    }
++    ranges.sort_unstable();
++    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
++    for (start, end) in ranges {
++        match merged.last_mut() {
++            Some(last) if start <= last.1 => last.1 = last.1.max(end),
++            _ => merged.push((start, end)),
++        }
++    }
++    Some(merged)
++}
++
+ /// Whether a read-back's write waits only for changes of mapping that touch
+ /// its own texture's memory (`LEONIDA_TEXBACK_RANGE_LOCK=1`, or by turns with
+ /// `LEONIDA_AB`; off by default).
+@@ -500,6 +579,86 @@ fn stale() {
+     }
+ }
+ 
++/// [`write`] inside `ranges` only: title bytes are read, snapshotted,
++/// diffed and written back solely within them, so bytes outside (other
++/// mips/slices, row padding, trailing allocation bytes) are never touched;
++/// within a range only changed 4 KiB pages go back, as in [`write`]'s copy
++/// path. `None` (nothing written yet) when a read or tile fails or the
++/// ticket went stale, so the caller falls back to [`write`]. Like the
++/// light path, tiling happens outside the tickets' lock and validity is
++/// rechecked under it before the first write.
++fn write_ranges(landing: &Landing, ranges: &[(usize, usize)]) -> Option<usize> {
++    thread_local! {
++        /// Kept tiled scratch: [`Layout::tile`] wants a whole-allocation
++        /// destination even when only some rows are written back.
++        static RANGE_SCRATCH: std::cell::RefCell<Vec<u8>> =
++            const { std::cell::RefCell::new(Vec::new()) };
++    }
++    const KEPT: usize = 32 << 20;
++    let (at, end) = (landing.ticket.at, landing.ticket.end);
++    let size = end - at;
++    let _mapping = reading_for(at, end);
++    let mut befores: Vec<(usize, usize, Vec<u8>)> = Vec::with_capacity(ranges.len());
++    for &(start, range_end) in ranges {
++        let mut before = vec![0u8; range_end - start];
++        if !crate::host::read_into((at + start) as *const u8, &mut before) {
++            return None;
++        }
++        befores.push((start, range_end, before));
++    }
++    let written = RANGE_SCRATCH.with_borrow_mut(|kept| {
++        if kept.len() < size {
++            kept.resize(size, 0);
++        }
++        for (i, (footprint, &rows)) in landing.footprints.iter().zip(&landing.rows).enumerate() {
++            if !has(landing.subs, i) {
++                continue;
++            }
++            let (mip, slice) = (i as u32 % landing.mips, i as u32 / landing.mips);
++            let f = footprint.Footprint;
++            let pitch = f.RowPitch as usize;
++            let from = footprint.Offset as usize;
++            let Some(linear) = landing.data.get(from..from + pitch * rows as usize * f.Depth as usize) else {
++                return None;
++            };
++            if let Err(e) = landing.layout.tile(&mut kept[..size], mip, slice, linear, pitch, pitch * rows as usize) {
++                static ONCE: std::sync::Once = std::sync::Once::new();
++                ONCE.call_once(|| tracing::warn!(?e, mip, slice, "a texture copied back could not be tiled"));
++                return None;
++            }
++        }
++        let _tickets = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
++        if !landing.ticket.valid.load(Ordering::Acquire) {
++            return None;
++        }
++        let mut put = 0usize;
++        for (start, range_end, before) in &befores {
++            let after = &kept[*start..*range_end];
++            for (s, e) in changed_pages(before, after) {
++                crate::host::copy_mapped((at + start + s) as *mut u8, after[s..].as_ptr(), e - s, true);
++                crate::heap_feed::ours(at + start + s, e - s, crate::heap_feed::Ours::TexBack);
++                crate::event_bufobj::layer_writes(at + start + s, e - s);
++                crate::heapfeed::layer_wrote(at + start + s, e - s);
++                put += e - s;
++            }
++        }
++        Some(put)
++    });
++    RANGE_SCRATCH.with_borrow_mut(|kept| {
++        if kept.capacity() > KEPT {
++            *kept = Vec::new();
++        }
++    });
++    if let Some(put) = written {
++        static SUB_N: AtomicU64 = AtomicU64::new(0);
++        let n = SUB_N.fetch_add(1, Ordering::Relaxed) + 1;
++        if n == 1 || n.is_multiple_of(128) {
++            tracing::info!(n, ranges = ranges.len(), bytes = put, "texture readback landed in selected subresource ranges only (LEONIDA_TEXBACK_SUBPARTIAL)");
++        }
++    }
++    written
++}
++
+ /// Tiles a read-back's texels into its title allocation.
+ fn write(landing: &Landing) {
+     use crate::land::{count, spent, stat};
+@@ -573,7 +732,14 @@ fn write(landing: &Landing) {
+         }
+         put
+     };
+-    let bytes = if light {
++    let sub_bytes = if subpartial() {
++        selected_sub_ranges(landing).and_then(|ranges| write_ranges(landing, &ranges))
++    } else {
++        None
++    };
++    let bytes = match sub_bytes {
++        Some(bytes) => bytes,
++        None => if light {
+         let written = SCRATCH.with_borrow_mut(|(kept, before)| {
+             if kept.len() < size {
+                 kept.resize(size, 0);
+@@ -611,6 +777,7 @@ fn write(landing: &Landing) {
+             return;
+         }
+         put(&tiled, &before)
++        }
+     };
+     spent(stat::TB_WORK, working);
+     count(stat::TB_WRITTEN, 1);
+@@ -905,4 +1072,90 @@ mod tests {
+         assert_eq!(snap2, d2);
+         drop(title);
+     }
++
++    /// Linear row ranges: cover exactly the mip's texel bytes, nothing else.
++    #[test]
++    fn linear_sub_ranges_cover_only_its_rows() {
++        use leonida_formats::texture::{Desc, Dimension, Layout, Swizzle};
++        let layout = Layout::new(&Desc {
++            dimension: Dimension::Tex2d,
++            width: 64,
++            height: 32,
++            depth: 1,
++            mips: 2,
++            element_bytes: 4,
++            block: 1,
++            samples: 1,
++            swizzle: Swizzle::LINEAR,
++        })
++        .unwrap();
++        let ranges = sub_ranges(&layout, 0, 0).expect("linear mip 0");
++        let covered: usize = ranges.iter().map(|(s, e)| e - s).sum();
++        assert_eq!(covered, 64 * 4 * 32, "only mip 0's texel bytes");
++        assert_eq!(ranges.first().map(|r| r.0), Some(layout.offset(0, 0, 0, 0).unwrap() as usize));
++        assert!(ranges.iter().all(|&(_, e)| (e as u64) <= layout.size));
++        let mip1 = sub_ranges(&layout, 1, 0).expect("linear mip 1");
++        let covered1: usize = mip1.iter().map(|(s, e)| e - s).sum();
++        assert_eq!(covered1, 32 * 4 * 16);
++    }
++
++    /// Range landing is byte-for-byte the whole-allocation landing's
++    /// result, with zero overwrites outside the selected subresource's
++    /// rows (the other mip and the trailing bytes keep their sentinels).
++    #[test]
++    fn range_landing_matches_whole_landing_and_touches_nothing_else() {
++        use leonida_formats::texture::{Desc, Dimension, Layout, Swizzle};
++        const OWNER: usize = 0x7e57_bac2;
++        let layout = Layout::new(&Desc {
++            dimension: Dimension::Tex2d,
++            width: 64,
++            height: 16,
++            depth: 1,
++            mips: 2,
++            element_bytes: 4,
++            block: 1,
++            samples: 1,
++            swizzle: Swizzle::LINEAR,
++        })
++        .unwrap();
++        let size = layout.size as usize + 64; // trailing bytes behind the texture
++        let mut title = vec![0xEEu8; size];
++        let at = title.as_mut_ptr() as usize;
++        let (pitch, rows0, rows1) = (320usize, 16u32, 8u32);
++        let texels = |seed: usize, n: usize| -> Vec<u8> { (0..n).map(|i| (i * 7 + seed) as u8).collect() };
++        let data0 = texels(3, pitch * rows0 as usize);
++        let mut data = data0.clone();
++        data.extend(texels(9, pitch * rows1 as usize)); // mip 1: not selected
++        let landing = Landing {
++            footprints: vec![
++                D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
++                    Offset: 0,
++                    Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Width: 64, Height: 16, Depth: 1, RowPitch: pitch as u32, ..Default::default() },
++                },
++                D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
++                    Offset: (pitch * rows0 as usize) as u64,
++                    Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Width: 32, Height: 8, Depth: 1, RowPitch: pitch as u32, ..Default::default() },
++                },
++            ],
++            rows: vec![rows0, rows1],
++            mips: 2,
++            layout: layout.clone(),
++            ticket: track(OWNER, at, at + size, false),
++            data,
++            subs: 0b01, // mip 0 only
++        };
++        let ranges = selected_sub_ranges(&landing).expect("linear, mip 0 selected only");
++        let covered: usize = ranges.iter().map(|(s, e)| e - s).sum();
++        assert_eq!(covered, 64 * 4 * 16);
++        // The old whole-allocation result for the same landing, by hand.
++        let mut expected = vec![0xEEu8; size];
++        layout.tile(&mut expected, 0, 0, &data0, pitch, pitch * rows0 as usize).unwrap();
++        let put = write_ranges(&landing, &ranges).expect("range landing");
++        assert!(put > 0 && put <= covered, "only changed pages inside the ranges go back");
++        // SAFETY: `title` stays live for the duration of the test.
++        let now = unsafe { std::slice::from_raw_parts(at as *const u8, size) }.to_vec();
++        assert_eq!(now, expected, "final memory identical to the whole-allocation landing");
++        assert_eq!(now[layout.size as usize..], [0xEE; 64], "trailing bytes untouched");
++        drop(title);
++    }
+ }

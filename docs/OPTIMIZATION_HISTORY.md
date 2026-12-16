@@ -2,7 +2,7 @@
 
 [Research overview](../README.md#research-pillars) · [Negative results](../research/NEGATIVE_RESULTS.md)
 
-This is an indexed reconstruction of historical experiments. The original detailed patch table remains in the README. An experiment being described as built or enabled does not mean it improved performance; only patch 09's actual patch file is currently present in this repository.
+This is an indexed reconstruction of historical experiments. The original detailed patch table remains in the README. An experiment being described as built or enabled does not mean it improved performance; the recovered 01–08 diffs are now in the [private Mandy archive](../patches/mandy/README.md), separate from Wine patch 09.
 
 | ID | Area | Historical result / limitation |
 | --- | --- | --- |
@@ -23,6 +23,6 @@ Presentation/capture changes, dedicated native WSI queue, gVisor fault classific
 
 ## Evidence recovery workflow
 
-Recover patch files 01–08, upstream base revisions, build logs, toggles, original run evidence and any reverted variants. For each patch distinguish implementation, activation, correctness, isolated performance and combined-run results. Do not publish materials with unresolved redistribution rights. See [audit](SECURITY_AND_REDISTRIBUTION_AUDIT.md) and [issue #8](https://github.com/Khushalzz/mandy-cloud/issues/8).
+Recovered all eight numbered diffs and the later 06 relocation. [Provenance](../patches/mandy/PROVENANCE.md) records the source fingerprints, apply checks, historical evidence and unresolved upstream ancestry. For each patch distinguish implementation, activation, correctness, isolated performance and combined-run results. Do not publish materials with unresolved redistribution rights. See [audit](SECURITY_AND_REDISTRIBUTION_AUDIT.md) and [issue #8](https://github.com/Khushalzz/mandy-cloud/issues/8).
 
-The history is incomplete and no patch was enabled, compiled or tested as part of this documentation change.
+The history remains incomplete. This recovery did static apply checks only; no runtime switches were enabled, no new binaries were compiled, and no runs were launched.

@@ -1,0 +1,135 @@
+diff --git a/crates/leonida-hle/src/modules/placement.rs b/crates/leonida-hle/src/modules/placement.rs
+index 2984834..d1e167e 100644
+--- a/crates/leonida-hle/src/modules/placement.rs
++++ b/crates/leonida-hle/src/modules/placement.rs
+@@ -594,6 +594,121 @@ pub extern "system" fn SetThreadGroupAffinity(
+     }
+ }
+ 
++/// Whether CpuSets placement requests are translated to affinity masks
++/// (`LEONIDA_CPUSETS_AFFINITY=1`; off unless set to exactly `1`). Off: the
++/// calls go to the host as they are — under Wine/Proton they return success
++/// without applying anything, so the title's intended placement silently
++/// does nothing (VIctory-SandBar issue #88). On: the requested processor
++/// sets become an affinity mask the host scheduler honors. Anything the
++/// translation cannot name (a set outside group 0, an unknown id) falls
++/// back to the host call as it was.
++fn cpusets_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LEONIDA_CPUSETS_AFFINITY").is_some_and(|v| v == "1"))
++}
++
++static CPUSETS_SEEN: AtomicU64 = AtomicU64::new(0);
++
++/// The group-0 affinity mask for `ids`, through
++/// `GetSystemCpuSetInformation`; `None` when any id is unknown or outside
++/// group 0 (the caller then passes the request on as it was).
++fn cpu_set_mask(ids: &[u32]) -> Option<usize> {
++    type Query = extern "system" fn(*mut c_void, u32, *mut u32, *mut c_void, u32) -> i32;
++    let query = host!("kernel32.dll", "GetSystemCpuSetInformation": Query);
++    let mut bytes = 0u32;
++    // SAFETY: a size query.
++    unsafe { query(std::ptr::null_mut(), 0, &mut bytes, std::ptr::null_mut(), 0) };
++    if bytes == 0 {
++        return None;
++    }
++    let mut buffer = vec![0u64; (bytes as usize).div_ceil(8).max(1)];
++    // SAFETY: `buffer` holds `bytes` bytes, eight-aligned for the records.
++    let ok = unsafe { query(buffer.as_mut_ptr().cast(), bytes, &mut bytes, std::ptr::null_mut(), 0) };
++    if ok == 0 {
++        return None;
++    }
++    let base = buffer.as_ptr().cast::<u8>();
++    let mut found: Vec<(u32, u16, u8)> = Vec::new();
++    let mut at = 0usize;
++    while at + 16 <= bytes as usize {
++        // SAFETY: inside the buffer `query` filled; each record says its size.
++        let size = unsafe { base.add(at).cast::<u32>().read_unaligned() } as usize;
++        if size < 16 || at + size > bytes as usize {
++            break;
++        }
++        // SYSTEM_CPU_SET_INFORMATION: Size, Type, then CpuSet { Id, Group,
++        // LogicalProcessorIndex, ... } at offsets 0, 8, 12, 14.
++        let (id, group, logical) = unsafe {
++            (
++                base.add(at + 8).cast::<u32>().read_unaligned(),
++                base.add(at + 12).cast::<u16>().read_unaligned(),
++                base.add(at + 14).read(),
++            )
++        };
++        found.push((id, group, logical));
++        at += size;
++    }
++    let mut mask = 0usize;
++    for &want in ids {
++        let &(_, group, logical) = found.iter().find(|&&(id, _, _)| id == want)?;
++        if group != 0 || logical >= 64 {
++            return None;
++        }
++        mask |= 1usize << logical;
++    }
++    Some(mask)
++}
++
++/// The ids of a CpuSets call as a slice, capped; `None` falls back.
++fn cpu_set_ids(ids: *const u32, count: u32) -> Option<Vec<u32>> {
++    if ids.is_null() || count == 0 || count > 1024 {
++        return None;
++    }
++    // SAFETY: the title passes `count` ids there.
++    Some(unsafe { std::slice::from_raw_parts(ids, count as usize) }.to_vec())
++}
++
++fn cpusets_noted(count: u32) {
++    let n = CPUSETS_SEEN.fetch_add(1, Relaxed) + 1;
++    if n == 1 || n.is_multiple_of(128) {
++        tracing::info!(n, count, "thread placement: a CpuSets request seen (LEONIDA_CPUSETS_AFFINITY)");
++    }
++}
++
++/// `SetThreadSelectedCpuSets`: with [`cpusets_on`], the sets become an
++/// affinity mask; otherwise the host's call as it was.
++pub extern "system" fn SetThreadSelectedCpuSets(thread: *mut c_void, ids: *const u32, count: u32) -> i32 {
++    type Set = extern "system" fn(*mut c_void, *const u32, u32) -> i32;
++    let host_set = host!("kernel32.dll", "SetThreadSelectedCpuSets": Set);
++    if !cpusets_on() {
++        return host_set(thread, ids, count);
++    }
++    cpusets_noted(count);
++    let Some(mask) = cpu_set_ids(ids, count).and_then(|v| cpu_set_mask(&v)) else {
++        return host_set(thread, ids, count);
++    };
++    type Mask = extern "system" fn(*mut c_void, usize) -> usize;
++    let done = host!("kernel32.dll", "SetThreadAffinityMask": Mask)(thread, mask);
++    i32::from(done != 0)
++}
++
++/// `SetProcessDefaultCpuSets`: as [`SetThreadSelectedCpuSets`], for the
++/// process's default sets.
++pub extern "system" fn SetProcessDefaultCpuSets(process: *mut c_void, ids: *const u32, count: u32) -> i32 {
++    type Set = extern "system" fn(*mut c_void, *const u32, u32) -> i32;
++    let host_set = host!("kernel32.dll", "SetProcessDefaultCpuSets": Set);
++    if !cpusets_on() {
++        return host_set(process, ids, count);
++    }
++    cpusets_noted(count);
++    let Some(mask) = cpu_set_ids(ids, count).and_then(|v| cpu_set_mask(&v)) else {
++        return host_set(process, ids, count);
++    };
++    type Mask = extern "system" fn(*mut c_void, usize) -> i32;
++    let done = host!("kernel32.dll", "SetProcessAffinityMask": Mask)(process, mask);
++    i32::from(done != 0)
++}
++
+ /// Keeps Windows wake boosts active when the title tries to disable them.
+ pub extern "system" fn SetProcessPriorityBoost(process: *mut c_void, disable: i32) -> i32 {
+     static KEEP: OnceLock<bool> = OnceLock::new();
+@@ -622,6 +737,8 @@ pub(crate) fn module() -> HleModule {
+             hle_export!(SetThreadAffinityMask),
+             hle_export!(CreateThread),
+             hle_export!(SetProcessPriorityBoost),
++            hle_export!(SetThreadSelectedCpuSets),
++            hle_export!(SetProcessDefaultCpuSets),
+         ],
+     }
+ }

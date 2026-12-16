@@ -22,7 +22,7 @@ GitHub connector inventory: one listed branch (main), 13 reachable commits, 12 d
 | A08 | Runtime dependencies | Wine/VKD3D-Proton LGPL and DXVK zlib obligations, CUDA container terms, system packages and Python dependencies require pinned-version review. Build-time downloads are not equivalent to permission to redistribute an image. Review all transitive components and security advisories. |
 | A09 | Runtime security | Static spot checks found random session tokens, constant-time token comparison, TLS hostname verification, a packet-size limit and restricted SSH key authentication. These are not proof of security. Test input bounds, archive handling, symlink/path confinement, connection limits, token lifecycle, SSH restrictions and tunnel isolation offline. |
 | A10 | GitHub and release process | main reported unprotected; security settings and private vulnerability reporting were not verified. Enable applicable protections, private reporting and scanning on the future public repo. Confirm settings manually and restrict collaborator privileges. |
-| A11 | Historical evidence | Local patches 01–08, raw traces and agent transcripts were not available. Review origin, rights, credentials and identifying data before importing. |
+| A11 | Historical evidence | Original patches 01–08 are now in the [private Mandy archive](../patches/mandy/PROVENANCE.md). Do not export this GPL-derived material until exact baseline lineage, donor attribution and redistribution obligations are resolved. Raw traces and transcripts were not imported. |
 | A12 | Citation and identity | Use only the chosen public handle Khushalzz. Update the citation URL after the new public repository exists; do not invent a DOI or version. |
 
 ## Distribution boundaries
