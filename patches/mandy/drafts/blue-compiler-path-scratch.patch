@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-shader/src/emit/bitcode/opt.rs b/d3d12/crates/leonida-shader/src/emit/bitcode/opt.rs
+--- a/d3d12/crates/leonida-shader/src/emit/bitcode/opt.rs
++++ b/d3d12/crates/leonida-shader/src/emit/bitcode/opt.rs
+@@ -935,14 +935,15 @@
+             (Vec::new(), Vec::new())
+         };
+-        let path_has_write = |b: usize, dom: usize| -> bool {
++        let mut visits = vec![usize::MAX; has_write.len()];
++        let mut stack = Vec::new();
++        let mut path_has_write = |b: usize, dom: usize| -> bool {
+             if tree.preds[b].as_slice() == [dom] {
+                 return false;
+             }
+-            let mut visited = vec![false; has_write.len()];
+-            let mut stack = Vec::new();
++            stack.clear();
+             for &p in &tree.preds[b] {
+-                if p != dom && !visited[p] {
+-                    visited[p] = true;
++                if p != dom && visits[p] != b {
++                    visits[p] = b;
+                     stack.push(p);
+                 }
+             }
+@@ -952,7 +953,7 @@
+                 }
+                 for &p in &tree.preds[u] {
+-                    if p != dom && !visited[p] {
+-                        visited[p] = true;
++                    if p != dom && visits[p] != b {
++                        visits[p] = b;
+                         stack.push(p);
+                     }
+                 }
