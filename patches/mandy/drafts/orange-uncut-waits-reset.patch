@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy preimage: 60f7dcd904cfc5874a1da62c4297a14e62bca74a
+# Review draft; from Mandy root use git apply --check --unidiff-zero <patch>.
+diff --git a/d3d12/crates/leonida-gpu/src/list.rs b/d3d12/crates/leonida-gpu/src/list.rs
+--- a/d3d12/crates/leonida-gpu/src/list.rs
++++ b/d3d12/crates/leonida-gpu/src/list.rs
+@@ -749,4 +749,10 @@
+-    VALUE_WAITS
+-        .lock()
+-        .unwrap_or_else(|e| e.into_inner())
+-        .retain(|&(list, _)| list != this as usize);
++    #[cfg(windows)]
++    let needs_legacy_wait_cleanup = !crate::queue::cuts();
++    #[cfg(not(windows))]
++    let needs_legacy_wait_cleanup = true;
++    if needs_legacy_wait_cleanup {
++        VALUE_WAITS
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .retain(|&(list, _)| list != this as usize);
++    }
