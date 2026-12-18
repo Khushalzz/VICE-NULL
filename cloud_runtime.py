@@ -84,6 +84,59 @@ def base_image():
     return modal.Image.from_id(MANIFEST["baseline_image"])
 
 
+def resolve_leonida_executable(asset_parent: Path, builds_root: Path, env: dict | None = None) -> Path | None:
+    """Resolve `leonida.exe` from explicit override, channel dir, or local-builds."""
+    environ = os.environ if env is None else env
+    custom_leonida = environ.get("VI_CLOUD_LEONIDA_EXE", "").strip()
+    if custom_leonida:
+        candidate = Path(custom_leonida)
+        if not candidate.is_absolute():
+            candidate = resolve_local_asset(custom_leonida)
+        if not candidate.is_file():
+            raise FileNotFoundError(f"VI_CLOUD_LEONIDA_EXE not found: {candidate}")
+        return candidate
+
+    mandy_channel = environ.get("VI_CLOUD_MANDY_CHANNEL", "next")
+    consumer_channel = mandy_channel in ("consumer", "consumer-lab", "resident")
+    channel_dir = (
+        "mandy-perfexp"
+        if mandy_channel == "perfexp"
+        else "mandy-consumer-lab"
+        if consumer_channel
+        else "mandy-exp"
+        if mandy_channel == "exp"
+        else "mandy"
+        if mandy_channel in ("prev", "legacy", "mandy")
+        else "mandy-next"
+    )
+    mandy_root = asset_parent / channel_dir
+    if not mandy_root.is_dir():
+        local = builds_root / channel_dir
+        if local.is_dir():
+            mandy_root = local
+        elif not consumer_channel:
+            mandy_root = asset_parent / "mandy"
+
+    for candidate in (
+        mandy_root / "d3d12/target/play/leonida.exe",
+        mandy_root / "d3d12/target/diag/leonida.exe",
+        mandy_root / "d3d12/target/release/leonida.exe",
+        mandy_root / "target/play/leonida.exe",
+        mandy_root / "target/diag/leonida.exe",
+        mandy_root / "target/release/leonida.exe",
+    ):
+        if candidate.is_file():
+            return candidate
+
+    if consumer_channel:
+        raise FileNotFoundError(
+            f"No play/diag/release leonida.exe found under {mandy_root} "
+            f"(build with `cargo build --profile play -p leonida --features diagnostics` "
+            f"or experiments/modal_probes/modal_build_mandy_consumer.py)"
+        )
+    return None
+
+
 def local_image():
     base = base_image()
     if os.environ.get("VI_CLOUD_LAVAPIPE") == "1":
@@ -138,28 +191,10 @@ def local_image():
             runtime = runtime.add_local_file(resolve_local_asset(test), f"{REMOTE_BIN}/tests/{Path(test).name}")
         except FileNotFoundError:
             print(f"VI_CLOUD_OPTIONAL_MISSING skipped={test}", flush=True)
-    mandy_channel = os.environ.get("VI_CLOUD_MANDY_CHANNEL", "next")
-    mandy_root = ASSET_PARENT / (
-        "mandy-perfexp"
-        if mandy_channel == "perfexp"
-        else "mandy-exp"
-        if mandy_channel == "exp"
-        else "mandy"
-        if mandy_channel in ("prev", "legacy", "mandy")
-        else "mandy-next"
-    )
     builds = ROOT / MANIFEST.get("local_build_root", "local-builds")
-    if not mandy_root.is_dir():
-        local = builds / mandy_root.name
-        mandy_root = local if local.is_dir() else ASSET_PARENT / "mandy"
-    for candidate in (
-        mandy_root / "d3d12/target/play/leonida.exe",
-        mandy_root / "d3d12/target/diag/leonida.exe",
-        mandy_root / "d3d12/target/release/leonida.exe",
-    ):
-        if candidate.is_file():
-            runtime = runtime.add_local_file(candidate, f"{REMOTE_BIN}/leonida.exe")
-            break
+    leonida_exe = resolve_leonida_executable(ASSET_PARENT, builds)
+    if leonida_exe is not None:
+        runtime = runtime.add_local_file(leonida_exe, f"{REMOTE_BIN}/leonida.exe")
     larp_channel = os.environ.get("VI_CLOUD_LARP_CHANNEL", "main")
     larp_bin = (
         ASSET_PARENT / "larp-main-bin"

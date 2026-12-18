@@ -153,7 +153,11 @@ def main():
     print(f"UPLOAD_OK elapsed_s={time.monotonic() - t0:.2f}", flush=True)
     res = build_leonida.remote()
     t_dl = time.monotonic()
+    OUT_EXE.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT_EXE, "wb") as f:
         for chunk in cache_vol.read_file("out-perfexp/leonida.exe"):
             f.write(chunk)
-    print(f"DOWNLOAD_OK elapsed_s={time.monotonic() - t_dl:.2f} path={OUT_EXE} bytes={OUT_EXE.stat().st_size} result={res}", flush=True)
+    staged = src / "target/play/leonida.exe"
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(OUT_EXE, staged)
+    print(f"DOWNLOAD_OK elapsed_s={time.monotonic() - t_dl:.2f} path={OUT_EXE} staged={staged} bytes={OUT_EXE.stat().st_size} result={res}", flush=True)

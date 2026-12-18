@@ -9,7 +9,8 @@ These preliminary cases summarize historical findings from the [technical report
 | LarpCity pipeline cache | Small-file FUSE access stalled initialization; local archive staging helped startup. | World-transition failure remained; distinguish boot improvement from gameplay. |
 | Coherent-set write filtering (patch 05) | Dropped writes and broke responsiveness. | Keep disabled; recover original patch and run evidence. |
 | Native VKX presentation | Dedicated presentation queue improved menu/loading cadence, but 3D world entry still hit device loss. | Preserve fault logs and verify causal mechanism before proposing a fix. |
-| Mandy performance | Optimized runs remained below the 30 FPS gameplay objective. | Different scenes confound direct comparison; gather controlled frame traces. |
+| Mandy performance | Optimized runs remained below the 30 FPS gameplay objective. | `TABLES_UNCHANGED` (~37% reuse) and `XMEM_SECTION_ALLOC=1` (`~2.2k–2.4k` `merge_beside` pieces) reduced background worker load, while `settles` sat at `0.0 ms`; frame time remained pinned by `85.5–108.6 ms` serial submit (`GetWriteWatch`, `flight_writes`, refresh flushes, `PASSES_AHEAD`) and `46.4–76.8 ms` title handoff. See [Dec 18 evaluation](../docs/RESIDENT_CONSUMER_AND_PERFEXP_EVALUATION.md). |
+| Synchronous GPU consumer offload (`mandy-consumer-lab`) | Lifting `set_b_sample` to SM 6.6 DXIL compute elided `1.47 MB/frame` `WaterTarget` copyback, **but** regressed gameplay (`5.4 → 2.3 FPS` at `MIN_COUNT=1`, `3.2 FPS` at `MIN_COUNT=32`). | `375–391` synchronous `host.execute` fence round-trips/frame added `+266 ms`; `MIN_COUNT=32` hit `0` GPU launches and `11.4–120.3 ms` `ensure_cpu_readback()` stalls. Compute offload must be asynchronous and on the serial critical path. |
 
 ## Case-study template
 

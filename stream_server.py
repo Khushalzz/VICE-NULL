@@ -1472,7 +1472,7 @@ def main(
 
     victory_extra_args = []
     mandy_channel = os.environ.get("VI_CLOUD_MANDY_CHANNEL", "next")
-    if app_kind == "leonida" and mandy_channel in ("exp", "perfexp"):
+    if app_kind == "leonida" and mandy_channel in ("exp", "perfexp", "consumer", "consumer-lab", "resident"):
         victory_extra_args.extend([
             "--set", "LEONIDA_RELAY_RING=1",
             "--set", "LEONIDA_GPU_COMPACT=1",
