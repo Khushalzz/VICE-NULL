@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-shader/src/emit/lower.rs b/d3d12/crates/leonida-shader/src/emit/lower.rs
+--- a/d3d12/crates/leonida-shader/src/emit/lower.rs
++++ b/d3d12/crates/leonida-shader/src/emit/lower.rs
+@@ -6608,21 +6608,26 @@
+         let (v, p, dynamic) = match made.and_then(|()| self.i32_of(plan.m0)) {
+             Ok(m0) => {
+-                let flat = self.mesh_thread();
+-                let z = self.s.m.i32(0);
+-                let first = self.s.m.cmp(self.cur, pred::EQ, flat, z);
+-                let lds = self.s.lds();
+-                let k = self.s.m.i32(slot);
+-                let at = self.begin_guarded(Some(first));
+-                let ptr = self.s.m.element(self.cur, lds, k);
+-                self.s.m.store(self.cur, ptr, m0);
+-                self.end_guarded(at, &[]);
+-                // (waits for the group whatever `LEONIDA_GROUP_SYNC` says: every thread reads
+-                // the first one's value)
+-                let mode = self.s.m.i32(1 | 8);
+-                self.s.op(self.cur, "barrier", Attr::NoDuplicate, void, 80, &[mode]);
+-                let c = self.cur;
+-                let ptr = self.s.m.element(c, lds, k);
+-                let m0 = self.s.m.load(c, ptr);
++                let m0 = if self.s.m.int_k(m0).is_some() {
++                    m0
++                } else {
++                    let flat = self.mesh_thread();
++                    let z = self.s.m.i32(0);
++                    let first = self.s.m.cmp(self.cur, pred::EQ, flat, z);
++                    let lds = self.s.lds();
++                    let k = self.s.m.i32(slot);
++                    let at = self.begin_guarded(Some(first));
++                    let ptr = self.s.m.element(self.cur, lds, k);
++                    self.s.m.store(self.cur, ptr, m0);
++                    self.end_guarded(at, &[]);
++                    // (waits for the group whatever `LEONIDA_GROUP_SYNC` says: every thread reads
++                    // the first one's value)
++                    let mode = self.s.m.i32(1 | 8);
++                    self.s.op(self.cur, "barrier", Attr::NoDuplicate, void, 80, &[mode]);
++                    let c = self.cur;
++                    let ptr = self.s.m.element(c, lds, k);
++                    self.s.m.load(c, ptr)
++                };
++                let c = self.cur;
+                 let mut field = |shift: u32, max: u32| {
+                     let (shift, max) = (self.s.m.i32(shift), self.s.m.i32(max));
+                     let bits = self.s.m.i32(0xFFF);
