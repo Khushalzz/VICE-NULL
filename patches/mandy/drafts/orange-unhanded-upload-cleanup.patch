@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-gpu/src/list/thin.rs b/d3d12/crates/leonida-gpu/src/list/thin.rs
+--- a/d3d12/crates/leonida-gpu/src/list/thin.rs
++++ b/d3d12/crates/leonida-gpu/src/list/thin.rs
+@@ -80,5 +80,10 @@
+             recording.abandoned.store(true, Release);
+         }
++        // Ownership stays here until these words are handed to a worker.
++        for_untranslated_upload(&self.words, |address| {
++            // SAFETY: this unpublished stream still owns its upload allocations.
++            unsafe { drop(Box::from_raw(address as *mut Upload)); }
++        });
+         self.words.clear();
+     }
+     /// Begins a recording, with `pipeline` bound.
+@@ -334,5 +339,25 @@
+     }
+ }
++fn for_untranslated_upload(mut words: &[u64], mut visit: impl FnMut(u64)) {
++    while let Some((&header, tail)) = words.split_first() {
++        let count = (header >> 16) as usize;
++        let (args, next) = tail.split_at(count);
++        if header & 0xffff == UPLOAD {
++            debug_assert_eq!(args.len(), 1);
++            visit(args[0]);
++        }
++        words = next;
++    }
++}
++
++#[test]
++fn unpublished_upload_scan_steps_over_payload_words() {
++    let words = [RESET | (2 << 16), UPLOAD | (1 << 16), 17, UPLOAD | (1 << 16), 31, CLOSE];
++    let mut found = Vec::new();
++    for_untranslated_upload(&words, |address| found.push(address));
++    assert_eq!(found, vec![31]);
++}
++
+ fn give_back(streams: Vec<Vec<u64>>) {
+     let mut words = held(&WORDS);
+     for mut s in streams {
