@@ -64,4 +64,29 @@ Running `mandy-perfexp` with `LEONIDA_CARD_TIMES=1` and `VI_CLOUD_ENCODER=nvenc`
    - Frame-boundary gaps: **`17.0 ms` after `Present` until first list call** (`20.5 ms` until first submission), **`6.5 ms` after last submission to `Present`**, **`17.8 ms` in list resets**, **`22.62 ms`** waiting on `ranges held` locks, and **`13.71–28.82 ms`** on `guards` locks.
 4. **GPU execution & queue waits (`cardzones`):**
    - `graphics queue` active work was **`23.39 ms`**, and submissions stood sent-but-unstarted only **`8.43 ms`** (`4.27 ms` unblocked + `4.17 ms` behind copy-queue waits), vs **`181.26 ms` (`151.1 ms` clock idle)** waiting on unsent CPU submissions.
-   - Note: `cardzones.rs` currently skips calling `framewaits::report()` (`// Not ported in this tree`), so `Title Sleep` and ms-after-present histograms did not emit yet.
+   ## 4. Wine `WC_HEAP` (`4095 MiB`) Section-Backing Root Cause & 2× Native FPS Breakthrough (Dec 18, 2026)
+
+### Root Cause Established via Wine Probe & `xmem.rs` Inspection
+- **Production Wine probe (CPU-only, `wine-11.0-g957ac7cfa4f (Proton)` on `4.19.0-gvisor`):** Running a standalone Win32 section probe inside the pre-initialized container prefix confirmed that single **`4095 MiB` `SEC_RESERVE` and `SEC_COMMIT`** mappings (`CreateFileMappingW` + `VirtualAlloc2` placeholder + `MapViewOfFile3` + alias `MapViewOfFile` + `VirtualProtect`) succeed directly under production Wine, alongside **`leonida_hle` section tests (`8 passed; 0 failed` under Wine)**.
+- **Why `4095 MiB` (`0x98b400000+0xfff00000`) actually stayed on `merge_direct`:** In `mandy-perfexp` (`crates/leonida-hle/src/modules/xmem.rs`), `try_section_alloc()` was never failing on a 2 GiB Wine cap—`XMemVirtualAlloc` **never called it** for `0x98b400000`. Because `LEONIDA_EVENT_MEMORY=1` armed `leonida_gpu::wcdemand` for `WC_HEAP` (`asked_kind 0x2000_3000`, `flags 0x283`, `protect 0x2404`), `XMemVirtualAlloc` set `wc_on_demand_layer = true`, stripped `MEM_COMMIT`, and skipped `try_section_alloc()` via `&& !wc_on_demand && !wc_on_demand_layer`.
+- **Fix applied in `mandy-perfexp` (`xmem.rs`):**
+  1. Added `section_wc_commit()` (`LEONIDA_XMEM_SECTION_WC`, default on with `section_alloc_on(false)`) so `WC_HEAP` allocates as a `SEC_COMMIT` section-backed view registered with `title_memory_section` + `title_memory_view`, skipping `wcdemand::reserved()` when section backing succeeds (preserving deferred `wcdemand` only on fallback).
+  2. Added `RtlGetLastNtStatus()` / `GetLastError()` failure logging and a gated `LEONIDA_XMEM_SECTION_CHUNK_MB` (`256`/`512`/`1024` MiB) split-placeholder fallback.
+
+### Live Modal L40S Results (`1080p`, Gambit Bay Waterfront)
+
+| Run Configuration | Frame Time / FPS | `merge_direct` / `merge_beside` | `landing` (`Copy back`) / `texback` | `GetWriteWatch` / GPU Idle (`the card's clock`) | Notes / Stability |
+| --- | --- | --- | --- | --- | --- |
+| Baseline `mandy-perfexp` (`32` vCPU, `SUBRENDER=8`, `FSR_FG=1`, pre-fix) | **`182.9 ms` median** (`5.5–5.6 FPS` native / `11.3 FG FPS`) | `4,148` direct (**`294.90 ms`**) / `2,350` beside (`0.01 ms`) | `112.8–123.7 ms` wall / `texback` `292.05 ms` + `54.50 ms` lock | `409–433` askings (`82.0–85.6 ms`) / `165.4 ms` idle (`12%` busy) | Ran cleanly for `210.1 s` (`1,180` decoded frames); `WC_HEAP` skipped `try_section_alloc`. |
+| Post-fix `mandy-perfexp` (`32` vCPU, `SUBRENDER=8`, `FSR_FG=1`) | **`72.0 ms` median** (`13.9 FPS` native; `12.8 native / 25.0 FG` HUD; `95th 109.6 ms`) | **`0` direct (`0.00 ms`)** / `4,530–5,565` beside (`0.04–0.09 ms`) | **`8.9–10.7 ms` wall** / `texback` **`2.6–3.5 ms`** (`0.3–1.4 ms` lock) | **`4` askings (`0.4–0.7 ms`)** / **`48.8–55.5 ms` idle (`30–39%` busy)** | Stalled cleanly (`0` crashes) at `frame_id=300` right after `FSR 3 frame generation switched on=false` (`tid 588` spinning). |
+| Post-fix `mandy-perfexp` (`24` vCPU, `32 GiB` RAM, `SUBRENDER=5`, `FSR_FG=0`) | **`83.3–104.9 ms` median** (`~9.5–12.0 FPS` native; up to `53.5 ms` earlier) | **`0` direct (`0.00 ms`)** / `6,318–6,871` beside (`0.41–2.64 ms`) | **`15.0–19.6 ms` wall** / `texback` **`3.58 ms`** (**`0.02 ms` lock**) | **`4` askings (`0.3–0.7 ms`)** / `64.0–88.6 ms` idle (`27–32%` busy) | Completed **`256.8 s` (`1,680` decoded frames, `0` stalls, `0` crashes)**. |
+
+### Remaining Bottlenecks After Eliminating `merge_direct`
+With copyback landing (`~9–20 ms`), `texback` (`~3.6 ms`), `waiting for reads in place` (`0.12–2.54 ms`), and `GetWriteWatch` (`<1 ms`) no longer dominating the frame, the remaining gap below `30 FPS` sits in:
+1. **`list::thin` + `fast_bind` CPU work:** `162–418 ms` thread sum across `~200–226` command lists (`130–305 ms` in `bind`), alongside `~18–22 ms` descriptor mirroring, `~6.5k–19.2k` `tables_unchanged` hashes, and `~10.4k–30.0k` `RAW_VIEWS` twins/frame.
+2. **Protection churn:** `38.4–60.7 ms` changing page protections (`VirtualProtect` / `mprotect`) across threads (`~221–277` blocks made read-only/frame).
+3. **Title handoff & serial submit:** `~24.7–48.0 ms` title handoff + `~24.1–40.7 ms` serial submit while GPU sits idle (`64–89 ms` total idle on `24` vCPU, `49–56 ms` on `32` vCPU).
+
+---
+
+*Note on `cardzones.rs`:* Restored `#[cfg(feature = "vodka")]` calls to `framewaits::report(frames)` and `tablefill::report(frames)` (`13` `cardzones::tests` pass offline), though standard `play --features diagnostics` builds do not enable `vodka` or register `waits::module()`.
