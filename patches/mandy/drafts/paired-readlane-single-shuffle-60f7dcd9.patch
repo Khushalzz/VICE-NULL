@@ -3,9 +3,10 @@
 # From the Mandy root: git apply --check --unidiff-zero <patch>
 # Draft only; no Rust build or live benchmark was run.
 diff --git a/d3d12/crates/leonida-shader/src/emit/paired.rs b/d3d12/crates/leonida-shader/src/emit/paired.rs
+# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-shader/src/emit/paired.rs
 +++ b/d3d12/crates/leonida-shader/src/emit/paired.rs
-@@ -492,2 +492,3 @@
+@@ -493,2 +493,3 @@
 -            let (lo, hi) = (l.read_lane(lo, host), l.read_lane(hi, host));
 -            l.s.m.select(c, upper, hi, lo)
 +            // This path rejects non-uniform selectors before calling pick.
@@ -14,7 +15,7 @@ diff --git a/d3d12/crates/leonida-shader/src/emit/paired.rs b/d3d12/crates/leoni
 diff --git a/d3d12/crates/leonida-shader/src/emit/paired_tests.rs b/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
 --- a/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
 +++ b/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
-@@ -420,0 +421,11 @@
+@@ -421,0 +422,11 @@
 +
 +#[test]
 +fn paired_uniform_dynamic_lane_selects_both_halves() {
