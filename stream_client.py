@@ -848,7 +848,9 @@ def run_verify(video_addr, audio_addr, control_addr, token: str, out_dir: Path, 
             state["phase"] = "click"
         elif ph == "click" and cursor_rel[0] > 170 and cursor_rel[1] < 110 and cursor_rel[2] < 110:
             save("mouse_click", cursor_rel.tolist())
-            state["awaiting"] = (now, bg.copy())
+            before_input = bg.copy()
+            # Exclude callback analysis and the synchronous proof screenshot from this interval.
+            state["awaiting"] = (time.monotonic(), before_input)
             control.send({"type": "key_press", "key": "g"})
             state["phase"] = "green"
         elif ph == "green" and bg[1] > max(bg[0], bg[2]) * 1.5:
