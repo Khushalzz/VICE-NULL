@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Mandy preimage: 60f7dcd904cfc5874a1da62c4297a14e62bca74a
-# Review draft; from Mandy root use git apply --check --unidiff-zero <patch>.
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
 diff --git a/d3d12/crates/leonida-gpu/src/list/thin.rs b/d3d12/crates/leonida-gpu/src/list/thin.rs
-# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-gpu/src/list/thin.rs
 +++ b/d3d12/crates/leonida-gpu/src/list/thin.rs
-@@ -298,4 +298,1 @@
+@@ -296,10 +296,17 @@
+                     return;
+                 };
 -                if inner.back == 0 {
 -                    inner.back = back_list(self.kind) as usize;
 -                }
 -                (chunk, inner.back as This)
 +                (chunk, inner.back as This)
-@@ -302,0 +300,10 @@
+             };
 +            let back = if back.is_null() {
 +                // The scheduled worker owns this recording until its queue drains.
 +                let created = back_list(self.kind);
@@ -22,3 +22,6 @@ diff --git a/d3d12/crates/leonida-gpu/src/list/thin.rs b/d3d12/crates/leonida-gp
 +            } else {
 +                back
 +            };
+             let began = std::time::Instant::now();
+             let (calls, closed) = translate(back, &chunk, || self.abandoned.load(Acquire));
+             STATS[0].fetch_add(calls, Relaxed);
