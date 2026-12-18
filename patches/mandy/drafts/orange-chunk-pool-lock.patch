@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy preimage: 60f7dcd904cfc5874a1da62c4297a14e62bca74a
+# Review draft; from Mandy root use git apply --check --unidiff-zero <patch>.
+diff --git a/d3d12/crates/leonida-gpu/src/list/thin.rs b/d3d12/crates/leonida-gpu/src/list/thin.rs
+--- a/d3d12/crates/leonida-gpu/src/list/thin.rs
++++ b/d3d12/crates/leonida-gpu/src/list/thin.rs
+@@ -129,1 +129,2 @@
+-        let fresh = held(&WORDS).pop().unwrap_or_else(|| Vec::with_capacity(CHUNK + 256));
++        let recycled = { held(&WORDS).pop() };
++        let fresh = recycled.unwrap_or_else(|| Vec::with_capacity(CHUNK + 256));
+@@ -335,9 +336,13 @@
+-fn give_back(streams: Vec<Vec<u64>>) {
+-    let mut words = held(&WORDS);
+-    for mut s in streams {
+-        if words.len() < 1024 && s.capacity() <= 16 * CHUNK {
+-            s.clear();
+-            words.push(s);
+-        }
+-    }
+-}
++fn give_back(mut streams: Vec<Vec<u64>>) {
++    streams.retain(|stream| stream.capacity() <= 16 * CHUNK);
++    for stream in &mut streams {
++        stream.clear();
++    }
++    {
++        let mut pool = held(&WORDS);
++        let room = 1024usize.saturating_sub(pool.len());
++        let keep = room.min(streams.len());
++        pool.extend(streams.drain(..keep));
++    }
++    // Excess chunks drop after releasing WORDS.
++}
