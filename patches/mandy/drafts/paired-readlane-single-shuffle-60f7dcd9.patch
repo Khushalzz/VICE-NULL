@@ -1,21 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Reference preimage: Mandy 60f7dcd904cfc5874a1da62c4297a14e62bca74a
-# From the Mandy root: git apply --check --unidiff-zero <patch>
-# Draft only; no Rust build or live benchmark was run.
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
 diff --git a/d3d12/crates/leonida-shader/src/emit/paired.rs b/d3d12/crates/leonida-shader/src/emit/paired.rs
-# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-shader/src/emit/paired.rs
 +++ b/d3d12/crates/leonida-shader/src/emit/paired.rs
-@@ -493,2 +493,3 @@
+@@ -491,7 +491,8 @@
+             let upper = l.s.m.bin(c, Bin::And, at, k32);
+             let upper = l.s.m.cmp(c, pred::NE, upper, z);
 -            let (lo, hi) = (l.read_lane(lo, host), l.read_lane(hi, host));
 -            l.s.m.select(c, upper, hi, lo)
 +            // This path rejects non-uniform selectors before calling pick.
 +            let input = l.s.m.select(c, upper, hi, lo);
 +            l.read_lane(input, host)
+         };
+         match inst.name() {
+             "v_readlane_b32" => {
 diff --git a/d3d12/crates/leonida-shader/src/emit/paired_tests.rs b/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
 --- a/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
 +++ b/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
-@@ -421,0 +422,11 @@
+@@ -420,5 +420,16 @@
+     }
+ }
 +
 +#[test]
 +fn paired_uniform_dynamic_lane_selects_both_halves() {
@@ -27,3 +31,6 @@ diff --git a/d3d12/crates/leonida-shader/src/emit/paired_tests.rs b/d3d12/crates
 +        (0..64).flat_map(|t| [lane & 63, t, t, t]).collect()
 +    });
 +}
+ /// `ds_bpermute_b32` of `t + 1` from lane `(t ^ 33) + offset / 4` of the same half, with only the
+ /// lanes below s0 in EXEC: an inactive source gives 0, an inactive lane keeps its 17.
+ #[test]
