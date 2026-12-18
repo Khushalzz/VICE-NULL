@@ -48,3 +48,20 @@ Testing a rebuilt `mandy-perfexp` (`play` profile + `diagnostics`, zero sync GPU
      - **Title handoff before submit (`46.4–75.6 ms` while GPU sits idle):** Unattributed without `LEONIDA_CARD_TIMES=1`; concurrent mapping-change holds (`LEONIDA_REMAP_SPANS=1` active) averaged `14.25–34.49 ms` holding title memory still (longest `62.19 ms`), with `43.0–71.5 ms` spent changing page protections (`mprotect`) across threads.
 3. **Why page-at-a-time diffing (`shadow.rs::take_inner`) isn't the `34.1 ms` culprit:**
    - `LEONIDA_SEND_CHANGED` logged **`0.0 MB compared`** per frame, meaning `take_inner` already bypasses its 4 KiB comparison loop and executes a single contiguous `copy_mapped` (`self.copy`). The `34.1 ms` refresh cost is in `host.rs` span pruning, `watch::ask_ahead`, and `16×` worker barrier joins per frame.
+
+---
+
+## 3. `kuzz.best` Run: `LEONIDA_CARD_TIMES=1` + `copystat` + `traffic` (`32` vCPU, `1080p`, NVENC)
+
+Running `mandy-perfexp` with `LEONIDA_CARD_TIMES=1` and `VI_CLOUD_ENCODER=nvenc` on Gambit Bay (`5.5 FPS` / `180.2 ms` mean, `201.8 ms` median over `26` active frames; `1,391 ms user + 1,151 ms kernel` total CPU/frame) pinned down four facts:
+
+1. **Direct proof `0x98b400000+0xfff00000` (`4095 MiB`) holds `merge_direct` copyback:**
+   - **`7` of the top `8`** heaviest copyback regions (`0x9b9880000`, `0x9bd100000`, `0x99f840f00`, `0x99f7e0f00`, `0x9c86b0000`, `0x9bc590000`, `0x9b8d10000`) sit inside `[0x98b400000, 0xa8b300000)`, directly matching the `4,391` `merge_direct` calls (**`242.51 ms` thread sum**) vs `1,714` `merge_beside` calls (**`0.25 ms`**).
+2. **Over half of the serial submit lane (`thread 608`) is Wine/OS kernel calls:**
+   - Inside `10.0` submissions/frame: **`42.3 ms user + 49.6 ms kernel`** (`54%` kernel — driven by `28.6–29.3 ms` `GetWriteWatch`, `61.9 ms` `VirtualProtect`, and `65.2 ms` watches/`102` guard faults), plus `3.7 ms` submission-lock wait and `4.6 ms user + 1.9 ms kernel` between submissions.
+3. **Title recording threads are well-parallelized; remaining Orange overhead is sync + resets + guards:**
+   - All `8` recording threads took **`45–52 ms` wall each** (`69,946` calls, `373.6 ms` total).
+   - Frame-boundary gaps: **`17.0 ms` after `Present` until first list call** (`20.5 ms` until first submission), **`6.5 ms` after last submission to `Present`**, **`17.8 ms` in list resets**, **`22.62 ms`** waiting on `ranges held` locks, and **`13.71–28.82 ms`** on `guards` locks.
+4. **GPU execution & queue waits (`cardzones`):**
+   - `graphics queue` active work was **`23.39 ms`**, and submissions stood sent-but-unstarted only **`8.43 ms`** (`4.27 ms` unblocked + `4.17 ms` behind copy-queue waits), vs **`181.26 ms` (`151.1 ms` clock idle)** waiting on unsent CPU submissions.
+   - Note: `cardzones.rs` currently skips calling `framewaits::report()` (`// Not ported in this tree`), so `Title Sleep` and ms-after-present histograms did not emit yet.
