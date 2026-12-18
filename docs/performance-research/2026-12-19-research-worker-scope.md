@@ -1,0 +1,24 @@
+# Research :50 — when busy workers delay the wrong work
+
+Six independent reviews. VICE-NULL main `e070c752fe785f789c555c4a5dd9e88d04c87204` (36 open PRs at start); older public Mandy `60f7dcd904cfc5874a1da62c4297a14e62bca74a`. No runtime code or benchmark changes. Active build and timings unverified.
+
+## Green: the submission caller may help other batches after its own completes
+
+[shadow.rs](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/shadow.rs) uses a process-wide `workers.jobs` FIFO. `wide_help` drains work before checking the caller's own `Left` completion counter; this means a caller can continue to execute another batch's jobs after its own counter reaches zero. Multi-job refresh calls in [host.rs](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/host.rs) can use this worker path. This is not the dedicated heap-scan helper or tile-mapping FIFO in #40/#41. Count critical submission-thread time after its own batch reaches zero, tag foreign batch owners, and join to first eligible submit and actual GPU idle. Reject if participating calls never overlap or the foreign work is not on the frame path. Do not change worker-progress guarantees or strand queued tasks.
+
+## Orange: a hurried recording may wait while all workers are running
+
+In [thin replay](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/list/thin.rs), `take_ready` prioritizes urgent jobs at dispatch, but `Recording::run` can keep consuming its current recording's chunks until its queue empties. A queued urgent recording can therefore wait behind other active recordings despite the priority mechanism. Trace ready/enqueue, hurry, first worker start, current chunk boundaries, and device idle for the next required list. Drop if no hurries occur, if workers are actually prevented from being scheduled (#44), or if queue residence is off the frame path. A time-slicing change would have to preserve single-worker ownership and per-list replay order.
+
+## Blue: separate depth-plane restoration draws from title shaders
+
+[Pinned host close](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/host.rs) can append dirty depth/stencil twin restoration, which may draw across mapped mip/slice subresources. Start with the existing [PLANES counter](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/resource.rs); if material, timestamp restoration separately and record sizes. Drop if no active draws or no frame-critical cost. Do not skip them on the basis of named depth readers alone: later lists can sample the shadow without naming it as a twin reader.
+
+## Client measurement follow-ups
+
+- [Synthetic verification](https://github.com/Khushalzz/VICE-NULL/blob/e070c752fe785f789c555c4a5dd9e88d04c87204/stream_client.py#L830-L855) measures G latency on a generic color delta greater than 25, but its functional success predicate is green dominance. An unrelated large delta can end the timer, and a valid green frame may not meet the delta threshold. [#37](https://github.com/Khushalzz/VICE-NULL/pull/37) corrects start time only. Test a non-green large change followed by a low-delta green response, and make functional success distinct from optional latency availability.
+- For [#40](https://github.com/Khushalzz/VICE-NULL/pull/40)'s ingress-goodput follow-up, count payload bytes only after [a complete framed read](https://github.com/Khushalzz/VICE-NULL/blob/e070c752fe785f789c555c4a5dd9e88d04c87204/stream_protocol.py#L34-L42) and before queue/IDR discards. Do not change the old field to nullable without migrating the existing numeric HUD and JSON consumers together. Test fan-out, drops, failed reads, and reconnect boundaries; an unavailable MPEG-TS rate is not zero.
+
+## Negative result: #45's GPU-local constant scratch is already implemented upstream
+
+[Pinned host.rs](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/host.rs) connects `HostList::constants` to `scratch_held`, `scratch_piece` and `take_chunk`. The last can use mapped GPU-local scratch through the existing `scratch_card` and `mapped_card_memory` gates. Reported budget, the Options16 capability and the churn guard affect eligibility; a separate card spare pool and ordinary-upload fallback exist. Reject a new implementation for this older source. For the exact staged build, confirm the existing allocation choices first; a capability query alone doesn't establish the effective mapping. Historical hardware gains do not establish current L40S benefit.
