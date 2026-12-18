@@ -3,9 +3,10 @@
 # From the Mandy root: git apply --check --unidiff-zero <patch>
 # Draft only; no Rust build or live benchmark was run.
 diff --git a/d3d12/crates/leonida-gpu/src/host.rs b/d3d12/crates/leonida-gpu/src/host.rs
+# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-gpu/src/host.rs
 +++ b/d3d12/crates/leonida-gpu/src/host.rs
-@@ -11692,1 +11692,4 @@
+@@ -11693,1 +11693,4 @@
 -        self.forget_ahead(written_places(at, len).as_deref());
 +        // Check after flushing, before taking the alias table lock.
 +        if !self.ahead.is_empty() {
