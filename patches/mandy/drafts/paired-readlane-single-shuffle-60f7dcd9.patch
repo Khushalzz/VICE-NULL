@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Reference preimage: Mandy 60f7dcd904cfc5874a1da62c4297a14e62bca74a
+# From the Mandy root: git apply --check --unidiff-zero <patch>
+# Draft only; no Rust build or live benchmark was run.
+diff --git a/d3d12/crates/leonida-shader/src/emit/paired.rs b/d3d12/crates/leonida-shader/src/emit/paired.rs
+--- a/d3d12/crates/leonida-shader/src/emit/paired.rs
++++ b/d3d12/crates/leonida-shader/src/emit/paired.rs
+@@ -492,2 +492,3 @@
+-            let (lo, hi) = (l.read_lane(lo, host), l.read_lane(hi, host));
+-            l.s.m.select(c, upper, hi, lo)
++            // This path rejects non-uniform selectors before calling pick.
++            let input = l.s.m.select(c, upper, hi, lo);
++            l.read_lane(input, host)
+diff --git a/d3d12/crates/leonida-shader/src/emit/paired_tests.rs b/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
+--- a/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
++++ b/d3d12/crates/leonida-shader/src/emit/paired_tests.rs
+@@ -420,0 +421,11 @@
++
++#[test]
++fn paired_uniform_dynamic_lane_selects_both_halves() {
++    let mut body = vop3(0x360, 16, v(0), 0).to_vec();
++    body.push(vop1(0x01, 10, 16));
++    body.extend(stores([10, 0, 0, 0]));
++    let cases = [(0, 0), (31, 0), (32, 0), (37, 0), (63, 0), (64, 0), (95, 0), (u32::MAX, 0)];
++    let _ = runs_as_the_console(&program(&body, 64, false), &cases, |lane, _| {
++        (0..64).flat_map(|t| [lane & 63, t, t, t]).collect()
++    });
++}
