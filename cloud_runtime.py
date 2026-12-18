@@ -96,44 +96,29 @@ def resolve_leonida_executable(asset_parent: Path, builds_root: Path, env: dict 
             raise FileNotFoundError(f"VI_CLOUD_LEONIDA_EXE not found: {candidate}")
         return candidate
 
-    mandy_channel = environ.get("VI_CLOUD_MANDY_CHANNEL", "next")
-    consumer_channel = mandy_channel in ("consumer", "consumer-lab", "resident")
-    channel_dir = (
-        "mandy-perfexp"
-        if mandy_channel == "perfexp"
-        else "mandy-consumer-lab"
-        if consumer_channel
-        else "mandy-exp"
-        if mandy_channel == "exp"
-        else "mandy"
-        if mandy_channel in ("prev", "legacy", "mandy")
-        else "mandy-next"
-    )
-    mandy_root = asset_parent / channel_dir
-    if not mandy_root.is_dir():
-        local = builds_root / channel_dir
-        if local.is_dir():
-            mandy_root = local
-        elif not consumer_channel:
-            mandy_root = asset_parent / "mandy"
+    explicitly_selected = "VI_CLOUD_MANDY_CHANNEL" in environ
+    channel = environ.get("VI_CLOUD_MANDY_CHANNEL", "next").strip()
+    channel_dirs = {
+        "next": "mandy-next", "exp": "mandy-exp", "perfexp": "mandy-perfexp",
+        "consumer": "mandy-consumer-lab", "consumer-lab": "mandy-consumer-lab",
+        "resident": "mandy-consumer-lab", "prev": "mandy", "legacy": "mandy",
+        "mandy": "mandy",
+    }
+    if channel not in channel_dirs:
+        raise ValueError(f"Unknown VI_CLOUD_MANDY_CHANNEL: {channel!r}")
+    channel_dir = channel_dirs[channel]
+    roots = [asset_parent / channel_dir, builds_root / channel_dir]
+    if not explicitly_selected:
+        roots.append(asset_parent / "mandy")
 
-    for candidate in (
-        mandy_root / "d3d12/target/play/leonida.exe",
-        mandy_root / "d3d12/target/diag/leonida.exe",
-        mandy_root / "d3d12/target/release/leonida.exe",
-        mandy_root / "target/play/leonida.exe",
-        mandy_root / "target/diag/leonida.exe",
-        mandy_root / "target/release/leonida.exe",
-    ):
-        if candidate.is_file():
-            return candidate
-
-    if consumer_channel:
-        raise FileNotFoundError(
-            f"No play/diag/release leonida.exe found under {mandy_root} "
-            f"(build with `cargo build --profile play -p leonida --features diagnostics` "
-            f"or experiments/modal_probes/modal_build_mandy_consumer.py)"
-        )
+    for root in roots:
+        for target in (root / "d3d12" / "target", root / "target"):
+            for profile in ("play", "diag", "release"):
+                candidate = target / profile / "leonida.exe"
+                if candidate.is_file():
+                    return candidate
+    if explicitly_selected:
+        raise FileNotFoundError(f"No leonida.exe found for selected Mandy channel {channel!r}")
     return None
 
 
