@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Mandy preimage: 60f7dcd904cfc5874a1da62c4297a14e62bca74a
-# Review draft; from Mandy root use git apply --check --unidiff-zero <patch>.
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
 diff --git a/d3d12/crates/leonida-gpu/src/list.rs b/d3d12/crates/leonida-gpu/src/list.rs
-# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-gpu/src/list.rs
 +++ b/d3d12/crates/leonida-gpu/src/list.rs
-@@ -750,4 +750,10 @@
+@@ -748,9 +748,15 @@
+     let _called = crate::timeline::span("the title's list Reset");
+     // A wait recorded and never submitted goes with the recording.
 -    VALUE_WAITS
 -        .lock()
 -        .unwrap_or_else(|e| e.into_inner())
@@ -20,3 +20,6 @@ diff --git a/d3d12/crates/leonida-gpu/src/list.rs b/d3d12/crates/leonida-gpu/src
 +            .unwrap_or_else(|e| e.into_inner())
 +            .retain(|&(list, _)| list != this as usize);
 +    }
+     // Every submission of the list has run (submissions are waited for).
+     // SAFETY: the title passes one of our lists.
+     let uploads = unsafe { &(*this.cast::<List>()).uploads };
