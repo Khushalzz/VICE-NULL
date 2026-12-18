@@ -30,20 +30,21 @@ Moving CPU-consumed readback work onto GPU compute **regresses frame rate (`5.4 
 
 ## 2. `mandy-perfexp` L40S Iteration (`32` vCPU, `1080p`)
 
-Testing a rebuilt `mandy-perfexp` (`play` profile + `diagnostics`, zero sync GPU consumer waits) on the Gambit Bay waterfront scene produced **`171.3–187.6 ms` median (`5.4 FPS` HUD, `184.9 ms` matched sample)**:
+Testing a rebuilt `mandy-perfexp` (`play` profile + `diagnostics`, zero sync GPU consumer waits) on the Gambit Bay waterfront scene produced **`4.7–5.4 FPS` (`171.3–187.6 ms` median, `184.9–212.5 ms/frame` mean)** across gameplay (`4.39` final client decode FPS over `267.5 s`, `9.00` cumulative encoder FPS including menus):
 
 ### What Actually Improved
-- **`TABLES_UNCHANGED` descriptor caching restored:** Reused hashes jumped from `0.0` (`0%`) → **`5,129.8–5,392.6` / frame (`~37%` reuse)** out of `~12,923–14,087` descriptor tables, alongside **`1,049` raw buffer-view twins reused/frame**. Parallel `bind` worker thread-sum dropped (`~301 → 276 ms`), though `bind` runs beside the serial submit lane so frame wall time stayed flat.
-- **`LEONIDA_XMEM_SECTION_ALLOC=1` section-backed landing:** Expanded `merge_beside` from **`228–238` pieces** (`XMEM_SECTION_ALLOC` unset) → **`2,184–2,402` pieces** in **`0.17–0.38 ms` total**.
+- **`TABLES_UNCHANGED` descriptor caching restored:** Reused hashes jumped from `0.0` (`0%`) → **`5,129.8–5,392.6` / frame (`~37%` reuse)** out of `~12,923–14,360` descriptor tables, alongside **`1,049–1,069` raw buffer-view twins reused/frame**. Parallel `bind` worker thread-sum sat at `276.0–297.6 ms` beside the serial submit lane, so frame wall time stayed flat.
+- **`LEONIDA_XMEM_SECTION_ALLOC=1` section-backed landing:** Expanded `merge_beside` from **`228–238` pieces** (`XMEM_SECTION_ALLOC` unset) → **`2,184–2,402` calls** in **`0.17–0.38 ms` total**.
 
-### Why FPS Stayed at `5.4 FPS` (`184.9 ms`)
-1. **Unsectioned `4095 MiB` region still forces `~57%` of pieces into `merge_direct`:**
-   - `2,712–2,938` pieces/frame STILL hit `merge_direct` (**`198.4–229.1 ms` CPU / `83.7–110.0 ms` wall**) while `merge_beside` handled `2,184–2,221` pieces in **`0.17 ms`**.
-   - Boot allocation telemetry confirmed **`0x98b400000+0xfff00000` (`4095 MiB`, `kind 0x202000`, `protect 0x2404`, `flags 0x283`)** — where the `0x9b...` / `0x9c...` / `0x9d...` copyback targets reside — was skipped by `try_section_alloc()` (`size > 2 GiB` and `MEM_COMMIT == 0`).
+### Why FPS Stayed at `4.7–5.4 FPS` (`184.9–212.5 ms`)
+1. **Unsectioned `4095 MiB` region still forces `~57%` of pieces into `merge_direct` (and burns kernel CPU):**
+   - `2,853–3,031` calls/frame STILL hit `merge_direct` (**`229.1–262.6 ms` CPU sum across threads / `83.7–121.6 ms` wall**), while `merge_beside` handled `2,248–2,286` calls in **`0.17–0.33 ms`**.
+   - In `mandy-perfexp`, `try_section_alloc()` had already removed the `> 2 GiB` cap and added `SEC_RESERVE` + `note_section_commit()` (passing an offline `4095 MiB` Windows unit test). Yet in live Modal/Wine telemetry, **`0x98b400000+0xfff00000` (`4095 MiB`, `kind 0x202000`, `protect 0x2404`, `flags 0x283`)** still did **not** register as section-backed — `try_section_alloc()` passed its pre-checks and silently returned `None` inside Wine (`CreateFileMappingW SEC_RESERVE` / `MapViewOfFile3`), falling back to `VirtualAlloc2`.
+   - Meanwhile, total process CPU hit **`1,042 ms user + 956 ms kernel`** per frame (`~48%` kernel time, matching `43.0–71.5 ms` `VirtualProtect`, `32.9–33.7 ms` `GetWriteWatch`, and `32.3–60.1 ms` write-watch fault region lookups).
 2. **Copyback `settles` = `0.0 ms`, leaving the frame pinned by Green + Orange:**
-   - In matched `183–185 ms` frames (`L40S` busy **`22.6–28.0 ms`**):
-     - **GPU waits/settles on copyback:** `0.0 ms` (so side-thread `land` / `TABLES_UNCHANGED` gains didn't shrink wall frame time).
-     - **Serial submit thread (`85.5–108.6 ms` while GPU sits idle):** `GetWriteWatch` (`25.8–33.7 ms`), `flight_writes` (`13.4–30.5 ms`), `16–17` refresh flushes (`29.5–34.1 ms`), copies & fills (`10.7–14.2 ms`), and `LEONIDA_PASSES_AHEAD=2` waits (`11.6–19.1 ms`).
-     - **Title handoff before submit (`46.4–76.8 ms` while GPU sits idle):** Unattributed without `LEONIDA_CARD_TIMES=1`; concurrent mapping-change holds (`LEONIDA_REMAP_SPANS=1` active) averaged `14.25–34.49 ms` (longest `62.19 ms`), with `34.1–43.0 ms` spent changing page protections (`mprotect`) across threads.
+   - In `155.0–182.6 ms` GPU-idle windows (`L40S` busy **`~13–15%`** / `22.6–28.0 ms`):
+     - **GPU waits/settles on copyback:** `0.0 ms` (so side-thread `land` / `TABLES_UNCHANGED` gains didn't directly shrink wall frame time).
+     - **Serial submit thread (`85.5–108.6 ms` while GPU sits idle):** `GetWriteWatch` (`25.8–35.4 ms`), `flight_writes` (`13.4–30.5 ms`), `16–17` refresh flushes (`29.5–38.0 ms`), copies & fills (`10.7–14.2 ms`), and `LEONIDA_PASSES_AHEAD=2` waits (`11.6–22.7 ms`).
+     - **Title handoff before submit (`46.4–75.6 ms` while GPU sits idle):** Unattributed without `LEONIDA_CARD_TIMES=1`; concurrent mapping-change holds (`LEONIDA_REMAP_SPANS=1` active) averaged `14.25–34.49 ms` holding title memory still (longest `62.19 ms`), with `43.0–71.5 ms` spent changing page protections (`mprotect`) across threads.
 3. **Why page-at-a-time diffing (`shadow.rs::take_inner`) isn't the `34.1 ms` culprit:**
    - `LEONIDA_SEND_CHANGED` logged **`0.0 MB compared`** per frame, meaning `take_inner` already bypasses its 4 KiB comparison loop and executes a single contiguous `copy_mapped` (`self.copy`). The `34.1 ms` refresh cost is in `host.rs` span pruning, `watch::ask_ahead`, and `16×` worker barrier joins per frame.
