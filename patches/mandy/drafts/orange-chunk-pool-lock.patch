@@ -2,13 +2,14 @@
 # Mandy preimage: 60f7dcd904cfc5874a1da62c4297a14e62bca74a
 # Review draft; from Mandy root use git apply --check --unidiff-zero <patch>.
 diff --git a/d3d12/crates/leonida-gpu/src/list/thin.rs b/d3d12/crates/leonida-gpu/src/list/thin.rs
+# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-gpu/src/list/thin.rs
 +++ b/d3d12/crates/leonida-gpu/src/list/thin.rs
-@@ -129,1 +129,2 @@
+@@ -130,1 +130,2 @@
 -        let fresh = held(&WORDS).pop().unwrap_or_else(|| Vec::with_capacity(CHUNK + 256));
 +        let recycled = { held(&WORDS).pop() };
 +        let fresh = recycled.unwrap_or_else(|| Vec::with_capacity(CHUNK + 256));
-@@ -335,9 +336,13 @@
+@@ -336,9 +337,13 @@
 -fn give_back(streams: Vec<Vec<u64>>) {
 -    let mut words = held(&WORDS);
 -    for mut s in streams {
