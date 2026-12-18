@@ -2,9 +2,10 @@
 # Mandy preimage: 60f7dcd904cfc5874a1da62c4297a14e62bca74a
 # Review draft; from Mandy root use git apply --check --unidiff-zero <patch>.
 diff --git a/d3d12/crates/leonida-gpu/src/list.rs b/d3d12/crates/leonida-gpu/src/list.rs
+# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-gpu/src/list.rs
 +++ b/d3d12/crates/leonida-gpu/src/list.rs
-@@ -749,4 +749,10 @@
+@@ -750,4 +750,10 @@
 -    VALUE_WAITS
 -        .lock()
 -        .unwrap_or_else(|e| e.into_inner())
