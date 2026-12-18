@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-gpu/src/list/thin.rs b/d3d12/crates/leonida-gpu/src/list/thin.rs
+--- a/d3d12/crates/leonida-gpu/src/list/thin.rs
++++ b/d3d12/crates/leonida-gpu/src/list/thin.rs
+@@ -313,8 +313,8 @@
+                 self.moved.notify_all();
+                 drop(inner);
+-                give_back(kept);
+-                STATS[2].fetch_add(1, Relaxed);
+-                crate::queue::line_moved();
++                STATS[2].fetch_add(1, Relaxed);
++                crate::queue::line_moved();
++                give_back(kept);
+             }
+         }
+     }
