@@ -237,7 +237,8 @@ def fingerprint(directory):
     hashed = {}
     for path in (
         directory / "d3d12.dll", directory / "d3d12core.dll", directory / "dxgi.dll",
-        directory / "victory.exe", Path("/usr/lib/libVkLayer_window_system_integration.so"),
+        directory / "victory.exe", directory / "leonida.exe",
+        Path("/usr/lib/libVkLayer_window_system_integration.so"),
         Path("/usr/local/lib/gvisor_sigsegv_fix.so"),
     ):
         if path.is_file():
