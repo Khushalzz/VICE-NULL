@@ -3,27 +3,28 @@
 # Apply from the Mandy root: git apply --check --unidiff-zero <patch>
 # This file is a review draft, not a validated patch for mandy-perfexp.
 diff --git a/d3d12/crates/leonida-gpu/src/watch.rs b/d3d12/crates/leonida-gpu/src/watch.rs
+# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-gpu/src/watch.rs
 +++ b/d3d12/crates/leonida-gpu/src/watch.rs
-@@ -2968,1 +2968,1 @@
+@@ -2969,1 +2969,1 @@
 -            protect_claimed(&g, from, to);
 +            protect_claimed(&g, from, to, rest);
-@@ -2977,1 +2977,1 @@
+@@ -2978,1 +2978,1 @@
 -                protect_claimed(&g, from, to);
 +                protect_claimed(&g, from, to, rest);
-@@ -2987,1 +2987,1 @@
+@@ -2988,1 +2988,1 @@
 -        } else if !g.foreign.contains(&block) && !g.left_alone(block) && !g.rests(block, rest) {
 +        } else if !g.foreign.contains(&block) && !g.left_alone(block) {
-@@ -2990,1 +2990,1 @@
+@@ -2991,1 +2991,1 @@
 -            protect_claimed(&g, from, to);
 +            protect_claimed(&g, from, to, rest);
-@@ -2994,1 +2994,1 @@
+@@ -2995,1 +2995,1 @@
 -        protect_claimed(&g, from, to);
 +        protect_claimed(&g, from, to, rest);
-@@ -3004,1 +3004,1 @@
+@@ -3005,1 +3005,1 @@
 -fn protect_claimed(g: &Guards, from: usize, to: usize) {
 +fn protect_claimed(g: &Guards, from: usize, to: usize, cooldown: std::time::Duration) {
-@@ -3009,2 +3009,10 @@
+@@ -3010,2 +3010,10 @@
 -            start.get_or_insert(block);
 -        } else if let Some(s) = start.take() {
 +            if !g.rests(block, cooldown) {
@@ -36,7 +37,7 @@ diff --git a/d3d12/crates/leonida-gpu/src/watch.rs b/d3d12/crates/leonida-gpu/sr
 +            BUSY.clear(block);
 +        }
 +        if let Some(s) = start.take() {
-@@ -5502,0 +5511,32 @@
+@@ -5503,0 +5512,32 @@
 +
 +    #[test]
 +    fn planned_shared_guard_honors_a_later_fault() {
