@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy preimage: 60f7dcd904cfc5874a1da62c4297a14e62bca74a
+# Review draft; from Mandy root use git apply --check --unidiff-zero <patch>.
+diff --git a/d3d12/crates/leonida-gpu/src/list/thin.rs b/d3d12/crates/leonida-gpu/src/list/thin.rs
+--- a/d3d12/crates/leonida-gpu/src/list/thin.rs
++++ b/d3d12/crates/leonida-gpu/src/list/thin.rs
+@@ -297,4 +297,1 @@
+-                if inner.back == 0 {
+-                    inner.back = back_list(self.kind) as usize;
+-                }
+-                (chunk, inner.back as This)
++                (chunk, inner.back as This)
+@@ -301,0 +299,10 @@
++            let back = if back.is_null() {
++                // The scheduled worker owns this recording until its queue drains.
++                let created = back_list(self.kind);
++                let mut inner = held(&self.inner);
++                debug_assert_eq!(inner.back, 0);
++                inner.back = created as usize;
++                created
++            } else {
++                back
++            };
