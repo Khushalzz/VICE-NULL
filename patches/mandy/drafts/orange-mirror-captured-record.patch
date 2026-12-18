@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-gpu/src/descriptor/host.rs b/d3d12/crates/leonida-gpu/src/descriptor/host.rs
+--- a/d3d12/crates/leonida-gpu/src/descriptor/host.rs
++++ b/d3d12/crates/leonida-gpu/src/descriptor/host.rs
+@@ -4469,6 +4469,12 @@
+     /// views are made only for draws (`for_draw`), which also copy their
+     /// data: a host copy of a buffer is made on first use.
+-    pub(crate) fn mirror(&self, index: u32, handle: u64, for_draw: bool) -> Option<View> {
++    pub(crate) fn mirror(&self, index: u32, handle: u64, for_draw: bool) -> Option<View> {
++        self.mirror_with_record(index, handle, for_draw).map(|(view, _)| view)
++    }
++
++    pub(crate) fn mirror_with_record(
++        &self, index: u32, handle: u64, for_draw: bool,
++    ) -> Option<(View, [u32; 3])> {
+         if index >= self.count {
+             // Diagnostic (NVIDIA heap cap): the highest title slot past the
+             // host heap seen so far.
+@@ -4497,6 +4503,6 @@
+             && let Some(view) = view_at(i, generation)
+         {
+-            return Some(view);
++            return Some((view, [tag, i, generation]));
+         }
+         let held = self.made.lock(index);
+         let shown = self.made.get(index).unwrap_or(0);
+@@ -4547,6 +4553,6 @@
+                     drop(held);
+                     self.unmake_stale(index, stale);
+-                    return Some(view);
++                    return Some((view, [tag, i, generation]));
+                 }
+                 // And of another texture that can stand for it
+                 // ([`keep_shown`]): black, then grey for a frame or two is
+@@ -4558,6 +4564,6 @@
+                         drop(held);
+                         self.unmake_stale(index, stale);
+-                        return Some(view);
++                        return Some((view, [tag, i, generation]));
+                     }
+                 }
+             }
+@@ -4578,6 +4584,6 @@
+                     drop(held);
+                     self.unmake_stale(index, stale);
+-                    return Some(view);
++                    return Some((view, [tag, i, generation]));
+                 }
+                 let old = view_at(shown as u32, (shown >> 32) as u32);
+                 let kept = old.is_some_and(|old| match kin(&old, &view) {
+@@ -4601,6 +4607,6 @@
+                 drop(held);
+                 self.unmake_stale(index, stale);
+-                return Some(view);
++                return Some((view, [tag, i, generation]));
+             }
+             #[cfg(feature = "diagnostics")]
+             if !self.sampler && is_texture_view(&view) {
+@@ -4654,6 +4660,6 @@
+             self.quick_is(index, 0);
+         }
+-        Some(view)
++        Some((view, [tag, i, generation]))
+     }
+     fn note_cast_serial(&self, index: u32, serial: Option<u64>) {
+         let mut map = self.cast_serials.lock().unwrap_or_else(|e| e.into_inner());
+diff --git a/d3d12/crates/leonida-gpu/src/draw.rs b/d3d12/crates/leonida-gpu/src/draw.rs
+--- a/d3d12/crates/leonida-gpu/src/draw.rs
++++ b/d3d12/crates/leonida-gpu/src/draw.rs
+@@ -5247,13 +5247,12 @@
+             return false;
+         };
+-        let mirrored = host.mirror(index, handle, true);
+-        let went = mirrored.is_some();
+-        if let Some(view) = mirrored {
++        let mirrored = host.mirror_with_record(index, handle, true);
++        let went = mirrored.is_some();
++        if let Some((view, words)) = mirrored {
+             // What the view shows this list brought up to date for a shader that reads it, and nothing changed in
+             // the list since: not again ([`entry_once`]). The host slot is made either way (`mirror` above).
+             let key = (u.kind == ResourceType::Srv && ready_once() && entry_once())
+-                .then(|| crate::descriptor::record_at(handle))
+-                .flatten()
++                .then_some(words)
+                 .map(|words| {
+                     let tested = TESTED_DEPTH.get().0 as u64;
+                     let mut h = RecordHash::default();
