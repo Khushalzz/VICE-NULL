@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Reference preimage: Mandy 60f7dcd904cfc5874a1da62c4297a14e62bca74a
+# Apply from the Mandy root: git apply --check --unidiff-zero <patch>
+# This file is a review draft, not a validated patch for mandy-perfexp.
+diff --git a/d3d12/crates/leonida-gpu/src/watch.rs b/d3d12/crates/leonida-gpu/src/watch.rs
+--- a/d3d12/crates/leonida-gpu/src/watch.rs
++++ b/d3d12/crates/leonida-gpu/src/watch.rs
+@@ -2968,1 +2968,1 @@
+-            protect_claimed(&g, from, to);
++            protect_claimed(&g, from, to, rest);
+@@ -2977,1 +2977,1 @@
+-                protect_claimed(&g, from, to);
++                protect_claimed(&g, from, to, rest);
+@@ -2987,1 +2987,1 @@
+-        } else if !g.foreign.contains(&block) && !g.left_alone(block) && !g.rests(block, rest) {
++        } else if !g.foreign.contains(&block) && !g.left_alone(block) {
+@@ -2990,1 +2990,1 @@
+-            protect_claimed(&g, from, to);
++            protect_claimed(&g, from, to, rest);
+@@ -2994,1 +2994,1 @@
+-        protect_claimed(&g, from, to);
++        protect_claimed(&g, from, to, rest);
+@@ -3004,1 +3004,1 @@
+-fn protect_claimed(g: &Guards, from: usize, to: usize) {
++fn protect_claimed(g: &Guards, from: usize, to: usize, cooldown: std::time::Duration) {
+@@ -3009,2 +3009,10 @@
+-            start.get_or_insert(block);
+-        } else if let Some(s) = start.take() {
++            if !g.rests(block, cooldown) {
++                start.get_or_insert(block);
++                continue;
++            }
++            // A write fault can reopen a block while this run is being planned.
++            let released = claims.0.pop();
++            debug_assert_eq!(released, Some(block));
++            BUSY.clear(block);
++        }
++        if let Some(s) = start.take() {
+@@ -5502,0 +5511,32 @@
++
++    #[test]
++    fn planned_shared_guard_honors_a_later_fault() {
++        let (section, one, two) = two_views(BLOCK);
++        let block = one / BLOCK;
++        let cooldown = std::time::Duration::from_secs(3600);
++        PORT_GUARD_IN_TEST.set(true);
++        REST_IN_TEST.set(cooldown);
++
++        // Capture an eligible block, then simulate another asker and fault
++        // before the first asker's protection run commits.
++        assert!(writable(one));
++        {
++            let g = guards_shared();
++            assert!(!g.rests(block, cooldown));
++        }
++        assert_eq!(guard(one, one + BLOCK), Some(vec![block]));
++        assert!(!writable(one));
++        // SAFETY: the mapped view is reopened by the installed write-fault handler.
++        unsafe { ((one + 8) as *mut u8).write_volatile(1) };
++        {
++            let g = guards_shared();
++            assert!(g.rests(block, cooldown));
++            protect_claimed(&g, block, block + 1, cooldown);
++        }
++        assert!(writable(one), "the stale run must leave the faulted view writable");
++        assert_eq!(guard(one, one + BLOCK), Some(vec![block]));
++
++        REST_IN_TEST.set(std::time::Duration::ZERO);
++        PORT_GUARD_IN_TEST.set(false);
++        drop_views(section, &[one, two], BLOCK);
++    }
