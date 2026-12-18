@@ -587,7 +587,11 @@ def _pack_local_cache(local_dir: Path, tar_path: Path, label: str):
          "VI_CLOUD_LAVAPIPE": "1" if LAVAPIPE else "0",
          "VI_CLOUD_ENCODER": os.environ.get("VI_CLOUD_ENCODER", "nvenc"),
          "VI_CLOUD_STALL_TRACE": os.environ.get("VI_CLOUD_STALL_TRACE", "0"),
-         "VI_WINESERVER_TREE": os.environ.get("VI_WINESERVER_TREE", "0")},
+         "VI_WINESERVER_TREE": os.environ.get("VI_WINESERVER_TREE", "0"),
+         **{name: os.environ[name] for name in (
+             "VI_CLOUD_LAND_THREADS", "VI_CLOUD_THIN_THREADS",
+             "VI_CLOUD_SUBRENDER_WORKERS", "VI_CLOUD_DRIVER_CACHE_TRIM",
+         ) if name in os.environ}},
     gpu=PLAY_GPU,
     cpu=PLAY_CPU,
     memory=PLAY_MEMORY,
@@ -1479,8 +1483,8 @@ def main(
             "--set", "LEONIDA_BATCH_COPIES=1",
             "--set", "LEONIDA_ASK_COALESCE=1",
             "--set", "LEONIDA_FETCH_CHECK=0",
-            "--set", "LEONIDA_LAND_THREADS=4",
-            "--set", "LEONIDA_THIN_THREADS=8",
+            "--set", f"LEONIDA_LAND_THREADS={int(os.environ.get('VI_CLOUD_LAND_THREADS', '4'))}",
+            "--set", f"LEONIDA_THIN_THREADS={int(os.environ.get('VI_CLOUD_THIN_THREADS', '8'))}",
         ])
         if mandy_channel == "exp":
             # Perfexp defaults HOT_TRACK off in-binary; exp keeps its proven preset.
