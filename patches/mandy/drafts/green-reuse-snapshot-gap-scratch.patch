@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-gpu/src/shadow.rs b/d3d12/crates/leonida-gpu/src/shadow.rs
+--- a/d3d12/crates/leonida-gpu/src/shadow.rs
++++ b/d3d12/crates/leonida-gpu/src/shadow.rs
+@@ -1533,5 +1533,40 @@
+     }
+ }
++
++fn uncovered_snapshot_ranges(
++    target: (usize, usize),
++    blockers: impl IntoIterator<Item = (usize, usize)>,
++) -> Vec<(usize, usize)> {
++    let mut gaps = vec![target];
++    let mut scratch = Vec::new();
++    for (a, e) in blockers {
++        let Some(&(first, _)) = gaps.first() else { break };
++        if e <= first || a >= gaps.last().unwrap().1 {
++            continue;
++        }
++        scratch.clear();
++        for (from, to) in gaps.drain(..) {
++            if e <= from || a >= to {
++                scratch.push((from, to));
++            } else {
++                if from < a { scratch.push((from, a)); }
++                if e < to { scratch.push((e, to)); }
++            }
++        }
++        std::mem::swap(&mut gaps, &mut scratch);
++    }
++    gaps
++}
++
++#[test]
++fn snapshot_complement_keeps_exact_ordered_gaps() {
++    assert_eq!(
++        uncovered_snapshot_ranges((0, 32), [(17, 20), (4, 8), (23, 28), (12, 19), (32, 40)]),
++        vec![(0, 4), (8, 12), (20, 23), (28, 32)]
++    );
++    assert!(uncovered_snapshot_ranges((8, 12), [(1, 30), (8, 10)]).is_empty());
++}
++
+ /// The relay's merge of a stretch of a copy ([`relay`]). `now` is what the
+ /// card's memory holds, read once; `held` is the copy's reference for the
+ /// stretch (its snapshot, or the CPU's side of a copy in the card's
+@@ -4847,23 +4882,9 @@
+         // just after the range's refresh (a part declared earlier has not
+         // been refreshed since, and keeps the bytes taken then).
+-        let mut parts = vec![self.inside(address, len)];
+-        for &(a, e) in pending.iter() {
+-            let (a, e) = self.inside(a, e - a);
+-            let mut rest = Vec::with_capacity(parts.len() + 1);
+-            for (from, to) in parts {
+-                if e <= from || a >= to {
+-                    rest.push((from, to));
+-                    continue;
+-                }
+-                if from < a {
+-                    rest.push((from, a));
+-                }
+-                if e < to {
+-                    rest.push((e, to));
+-                }
+-            }
+-            parts = rest;
+-        }
++        let parts = uncovered_snapshot_ranges(
++            self.inside(address, len),
++            pending.iter().map(|&(a, e)| self.inside(a, e - a)),
++        );
+         pending.push(range);
+         self.has_pending.store(true, Ordering::Release);
+         let taken: usize = parts.iter().map(|&(from, to)| to.saturating_sub(from)).sum();
