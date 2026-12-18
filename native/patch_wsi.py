@@ -457,6 +457,7 @@ replace_exact(
     """#include <unistd.h>
 #include <fcntl.h>
 #include <atomic>
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -628,8 +629,12 @@ replace_exact(
                      while (off < row_bytes)
                      {
                         ssize_t w = write(pipe_fd, sr + off, row_bytes - off);
+                        if (w < 0 && errno == EINTR) continue;
                         if (w <= 0)
                         {
+                           // Rawvideo cannot recover alignment after a partial frame.
+                           close(pipe_fd);
+                           pipe_fd = -1;
                            write_ok = false;
                            break;
                         }
