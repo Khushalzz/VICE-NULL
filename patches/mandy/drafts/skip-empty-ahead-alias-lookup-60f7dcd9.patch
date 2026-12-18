@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Reference preimage: Mandy 60f7dcd904cfc5874a1da62c4297a14e62bca74a
-# From the Mandy root: git apply --check --unidiff-zero <patch>
-# Draft only; no Rust build or live benchmark was run.
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
 diff --git a/d3d12/crates/leonida-gpu/src/host.rs b/d3d12/crates/leonida-gpu/src/host.rs
-# Hunk positions use one-based source lines.
 --- a/d3d12/crates/leonida-gpu/src/host.rs
 +++ b/d3d12/crates/leonida-gpu/src/host.rs
-@@ -11693,1 +11693,4 @@
+@@ -11691,6 +11691,9 @@
+         self.flush();
+         self.textures.clear();
 -        self.forget_ahead(written_places(at, len).as_deref());
 +        // Check after flushing, before taking the alias table lock.
 +        if !self.ahead.is_empty() {
 +            self.forget_ahead(written_places(at, len).as_deref());
 +        }
+     }
+     /// The copies refreshed ahead whose range touches `places` (in order,
+     /// joined) are not any more; all of them if `places` is `None`.
