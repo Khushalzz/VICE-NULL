@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Reference preimage: Mandy 60f7dcd904cfc5874a1da62c4297a14e62bca74a
+# From the Mandy root: git apply --check --unidiff-zero <patch>
+# Draft only; no Rust build or live benchmark was run.
+diff --git a/d3d12/crates/leonida-gpu/src/queue.rs b/d3d12/crates/leonida-gpu/src/queue.rs
+--- a/d3d12/crates/leonida-gpu/src/queue.rs
++++ b/d3d12/crates/leonida-gpu/src/queue.rs
+@@ -510,1 +510,1 @@
+-        let _waiting = crate::timeline::span("the line: the list ahead of the frame is waited for");
++        let mut phase = crate::timeline::span("ahead: acquire state lock");
+@@ -515,0 +516,1 @@
++            phase.next("ahead: inline recording");
+@@ -517,0 +519,1 @@
++            phase.next("ahead: await recording worker");
+@@ -531,0 +534,1 @@
++        let _execute = crate::timeline::span("ahead: execute recorded lists");
+diff --git a/d3d12/crates/leonida-gpu/src/draw.rs b/d3d12/crates/leonida-gpu/src/draw.rs
+--- a/d3d12/crates/leonida-gpu/src/draw.rs
++++ b/d3d12/crates/leonida-gpu/src/draw.rs
+@@ -2175,0 +2176,1 @@
++    let mut phase = crate::timeline::span("ahead buffers: acquire sweep lock");
+@@ -2176,0 +2178,1 @@
++    phase.next("ahead buffers: plan slots");
+@@ -2241,0 +2244,1 @@
++    phase.next("ahead buffers: resolve slots");
+@@ -2258,0 +2262,1 @@
++    phase.next("ahead buffers: merge slot results");
+@@ -2276,0 +2281,1 @@
++    phase.next("ahead buffers: collect refresh ranges");
+@@ -2317,0 +2323,1 @@
++    phase.next("ahead buffers: check mapped holes");
