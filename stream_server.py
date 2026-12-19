@@ -91,6 +91,23 @@ def game_executable(relative: str) -> Path:
     return target
 
 
+def _parse_encoder_progress(text):
+    """Return encoder counters from the last complete FFmpeg progress record."""
+    latest = None
+    fields = {}
+    # A read while FFmpeg is appending can stop in the middle of a line.
+    for line in text.split("\n")[:-1]:
+        key, separator, value = line.partition("=")
+        if not separator:
+            continue
+        if key == "progress" and value.strip() in ("continue", "end"):
+            latest = fields
+            fields = {}
+        elif key in ("frame", "fps", "drop_frames", "dup_frames"):
+            fields[key] = value.strip()
+    return latest
+
+
 def game_metrics(pid, progress):
     gpu = subprocess.check_output(
         ["nvidia-smi", "--query-gpu=memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
@@ -110,8 +127,9 @@ def game_metrics(pid, progress):
                 reading["cgroup_memory_bytes"] = int(value)
                 break
     if progress.exists():
-        fields = dict(line.split("=", 1) for line in progress.read_text().splitlines() if "=" in line)
-        reading["encoder"] = {key: fields[key].strip() for key in ("frame", "fps", "drop_frames", "dup_frames") if key in fields}
+        encoder = _parse_encoder_progress(progress.read_text())
+        if encoder is not None:
+            reading["encoder"] = encoder
     cpu_stat = Path("/sys/fs/cgroup/cpu.stat")
     if cpu_stat.is_file():
         usage = re.search(r"^usage_usec (\d+)$", cpu_stat.read_text(), re.MULTILINE)
