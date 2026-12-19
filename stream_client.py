@@ -59,16 +59,22 @@ def connect_tls_tuned(host: str, port: int, token: str, timeout: float = 15.0, r
     return sock
 
 
+def create_software_decoder():
+    ctx = av.CodecContext.create("h264", "r")
+    ctx.thread_count = 2
+    flags = av.codec.context.Flags
+    ctx.flags |= getattr(flags, "low_delay", getattr(flags, "LOW_DELAY", 0))
+    return ctx
+
+
 def create_hw_decoder():
     for name in ("h264_qsv", "h264"):
         try:
-            ctx = av.CodecContext.create(name, "r")
             if name == "h264_qsv":
+                ctx = av.CodecContext.create(name, "r")
                 ctx.options = {"async_depth": "1"}
             else:
-                ctx.thread_count = 2
-                flags = av.codec.context.Flags
-                ctx.flags |= getattr(flags, "low_delay", getattr(flags, "LOW_DELAY", 0))
+                ctx = create_software_decoder()
             return ctx, name
         except Exception:
             continue
@@ -414,14 +420,9 @@ class VideoDecoderThread(threading.Thread):
                         for fr in ctx.decode(av.Packet(payload)):
                             self._publish(fr, len(payload), ts_us)
                     except av.FFmpegError:
+                        ctx = create_software_decoder()
                         if self.codec_name == "h264_qsv":
-                            ctx = av.CodecContext.create("h264", "r")
-                            ctx.thread_count = 2
-                            flags = av.codec.context.Flags
-                            ctx.flags |= getattr(flags, "low_delay", getattr(flags, "LOW_DELAY", 0))
                             self.codec_name = "h264(fallback)"
-                        else:
-                            ctx = av.CodecContext.create("h264", "r")
                         got_keyframe = False
             except (OSError, EOFError, ValueError, av.FFmpegError):
                 time.sleep(0.35)
