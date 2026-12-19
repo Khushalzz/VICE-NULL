@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-gpu/src/queue.rs b/d3d12/crates/leonida-gpu/src/queue.rs
+--- a/d3d12/crates/leonida-gpu/src/queue.rs
++++ b/d3d12/crates/leonida-gpu/src/queue.rs
+@@ -509,13 +509,15 @@
+     let began = std::time::Instant::now();
+     let lists = {
+-        let _waiting = crate::timeline::span("the line: the list ahead of the frame is waited for");
++        let mut phase = crate::timeline::span("ahead: acquire state lock");
+         let mut ahead = lock(&AHEAD.0);
+         if ahead.state == 0 {
+             // Not begun (the first frame, no thread for it, or
+             // `LEONIDA_PASSES_AHEAD=2`): recorded here.
+             drop(ahead);
++            phase.next("ahead: inline recording");
+             crate::list::ahead_of_frame().into_iter().collect()
+         } else {
++            phase.next("ahead: await recording worker");
+             while ahead.state == 1 {
+                 ahead = AHEAD.1.wait(ahead).unwrap_or_else(|e| e.into_inner());
+             }
+@@ -531,5 +533,6 @@
+         // (Split: the buffer views' list, then the textures', as one list had them.)
+         let order = (0..lists.len()).collect();
++        let _execute = crate::timeline::span("ahead: execute recorded lists");
+         host.execute_late(lists, order);
+     }
+ }
+diff --git a/d3d12/crates/leonida-gpu/src/draw.rs b/d3d12/crates/leonida-gpu/src/draw.rs
+--- a/d3d12/crates/leonida-gpu/src/draw.rs
++++ b/d3d12/crates/leonida-gpu/src/draw.rs
+@@ -2175,6 +2175,8 @@
+     // released resource goes stale without a write, and a slot written
+     // before its memory had a host copy is only made then.
++    let mut phase = crate::timeline::span("ahead buffers: acquire sweep lock");
+     let mut kept = host.buffer_sweep.lock().unwrap_or_else(|e| e.into_inner());
++    phase.next("ahead buffers: plan slots");
+     #[cfg(feature = "diagnostics")]
+     if let Some(indexed) = crate::ab::pick("LEONIDA_INDEX_HEAP_SPANS") {
+         kept.ranges.change_backend(indexed_sweep_allowed(indexed, sweep_spans_in_ab, sweep_spans));
+@@ -2241,5 +2243,6 @@
+     let parts: Vec<&[u32]> = slots.chunks(AT_A_TIME).collect();
+     let found: Vec<std::sync::OnceLock<Vec<_>>> = parts.iter().map(|_| Default::default()).collect();
++    phase.next("ahead buffers: resolve slots");
+     crate::land::each_view(false, parts.len(), &|n| {
+         let looked: Vec<_> = parts[n].iter().map(|&index| (index, look(index))).collect();
+         // (After each piece while the device lives: a cheap query.)
+@@ -2258,5 +2261,6 @@
+         let _ = found[n].set(looked);
+     });
++    phase.next("ahead buffers: merge slot results");
+     for (index, shows) in found.into_iter().filter_map(std::sync::OnceLock::into_inner).flatten() {
+         let range = shows.map(|(range, written)| {
+             if written {
+@@ -2276,5 +2280,6 @@
+         ranges, unwatched, ..
+     } = &mut *kept;
++    phase.next("ahead buffers: collect refresh ranges");
+     let spans = ranges.snapshot();
+     let (copies, views) = spans.counts();
+     // Memory that is not write-watched is copied whole by every refresh.
+@@ -2317,5 +2322,6 @@
+     #[cfg(feature = "diagnostics")]
+     let refreshed = std::time::Instant::now();
++    phase.next("ahead buffers: check mapped holes");
+     crate::watch::look_at_holes();
+     #[cfg(feature = "diagnostics")]
+     for (sum, time) in HEAP_SPLIT.iter().zip([looked - started, refreshed - looked]) {
