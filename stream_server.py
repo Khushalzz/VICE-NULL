@@ -660,11 +660,13 @@ def run_stream_server(
     print(ready_line, flush=True)
     daemon_lock = threading.Lock()
 
-    def send_xtest(cmd: str):
+    def send_xtest(cmd: str) -> bool:
         with daemon_lock:
-            if input_daemon.poll() is None:
-                input_daemon.stdin.write(cmd + "\n")
-                input_daemon.stdin.flush()
+            if input_daemon.poll() is not None:
+                return False
+            input_daemon.stdin.write(cmd + "\n")
+            input_daemon.stdin.flush()
+            return True
 
     # Start PulseAudio null sink for zero-dependency Wine game audio capture
     pa_conf = RUNTIME / "pa.conf"
@@ -875,6 +877,7 @@ def run_stream_server(
                                 continue
                             if t in ("mouse_down", "mouse_up", "mouse_click") and ev.get("btn", 1) not in (1, 2, 3):
                                 continue
+                            dispatched = False
                             if t == "mouse_move":
                                 x = max(0, min(width - 1, int(ev["x"])))
                                 y = max(0, min(height - 1, int(ev["y"])))
@@ -888,9 +891,9 @@ def run_stream_server(
                                 btn = 4 if int(ev.get("delta", 0)) > 0 else 5
                                 send_xtest(f"B 1 {btn}\nB 0 {btn}")
                             elif t == "mouse_down":
-                                send_xtest(f"B 1 {int(ev.get('btn', 1))}")
+                                dispatched = send_xtest(f"B 1 {int(ev.get('btn', 1))}")
                             elif t == "mouse_up":
-                                send_xtest(f"B 0 {int(ev.get('btn', 1))}")
+                                dispatched = send_xtest(f"B 0 {int(ev.get('btn', 1))}")
                             elif t == "mouse_click":
                                 x = max(0, min(width - 1, int(ev["x"])))
                                 y = max(0, min(height - 1, int(ev["y"])))
@@ -900,10 +903,10 @@ def run_stream_server(
                                 k = str(ev["key"])
                                 send_xtest(f"K 1 {k}\nK 0 {k}")
                             elif t == "key_down":
-                                send_xtest(f"K 1 {str(ev['key'])}")
+                                dispatched = send_xtest(f"K 1 {str(ev['key'])}")
                             elif t == "key_up":
-                                send_xtest(f"K 0 {str(ev['key'])}")
-                            if t in ("key_down", "key_up", "mouse_down", "mouse_up"):
+                                dispatched = send_xtest(f"K 0 {str(ev['key'])}")
+                            if dispatched:
                                 input_time = ev.get("client_input_us")
                                 if isinstance(input_time, int):
                                     reply_json({"type": "input_ack", "client_input_us": input_time,
