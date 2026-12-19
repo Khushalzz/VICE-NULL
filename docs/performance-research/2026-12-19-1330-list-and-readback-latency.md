@@ -25,3 +25,7 @@ Main `e070c752fe785f789c555c4a5dd9e88d04c87204`; 99 open PR summaries and closed
 ## Experiment triage
 
 The physical section-size control was rechecked and is already covered by [#95](https://github.com/Khushalzz/VICE-NULL/pull/95); do not count it again or confuse it with the deployed WC_HEAP change. First extend the stable 24-vCPU, frame-generation-off #47 control with narrow counters for readback before the required signal and closed-list fallback before the required submit. Use separately matched variant tests for early depth and upload fragmentation, not a many-flag bundle. No new savings established.
+
+### Additional experiment gate: the page query is not automatically cheaper under Wine
+
+[Pinned Mandy watch.rs](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/watch.rs#L4275-4310) can issue a one-page working-set query then fall back to a region query if the reply is invalid. [Wine 11.0 virtual.c](https://github.com/wine-mirror/wine/blob/wine-11.0/dlls/ntdll/unix/virtual.c#L5457-L5549) implements that query with a pagemap read under the virtual-memory mutex and can leave validity unset. Confirm actual staged Wine implementation and count query route, misses, fallback and time overlapping first-required submit before a matched toggle test; hold mapping route and page-protection semantics fixed. Reject if the second query is rare or outside the critical path. Historical Windows measurements showed no clear frame-wall gain; separate from the block-claim wait in #78.
