@@ -527,6 +527,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
             self.show_hud = True
             self.mouse_locked = False
             self.held_keys: set[str] = set()
+            self.held_buttons: set[int] = set()
             self.last_drawn_seq = -1
             self.cached_qimg: QImage | None = None
             self.cached_rgb_ref = None
@@ -601,12 +602,13 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
             else:
                 user32.ClipCursor(None)
                 QApplication.restoreOverrideCursor()
-                self.release_all_keys()
+                self.release_held_inputs()
             self.update()
 
-        def release_all_keys(self):
-            if self.held_keys:
+        def release_held_inputs(self):
+            if self.held_keys or self.held_buttons:
                 self.held_keys.clear()
+                self.held_buttons.clear()
                 control.send({"type": "release_all"})
 
         def _video_rect(self):
@@ -670,11 +672,13 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
                 control.send({"type": "mouse_move", "x": x, "y": y})
             btn = {Qt.MouseButton.LeftButton: 1, Qt.MouseButton.MiddleButton: 2, Qt.MouseButton.RightButton: 3}.get(event.button())
             if btn:
+                self.held_buttons.add(btn)
                 control.send({"type": "mouse_down", "btn": btn})
 
         def mouseReleaseEvent(self, event):
             btn = {Qt.MouseButton.LeftButton: 1, Qt.MouseButton.MiddleButton: 2, Qt.MouseButton.RightButton: 3}.get(event.button())
             if btn:
+                self.held_buttons.discard(btn)
                 control.send({"type": "mouse_up", "btn": btn})
 
         def mouseMoveEvent(self, event):
@@ -689,7 +693,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
 
         def focusOutEvent(self, event):
             self.set_mouse_lock(False)
-            self.release_all_keys()
+            self.release_held_inputs()
             super().focusOutEvent(event)
 
         def paintEvent(self, event):
@@ -736,7 +740,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
         def closeEvent(self, event):
             app.removeNativeEventFilter(self.raw_filter)
             self.set_mouse_lock(False)
-            self.release_all_keys()
+            self.release_held_inputs()
             video.stop_event.set()
             audio.stop_event.set()
             control.close()
