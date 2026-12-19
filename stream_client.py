@@ -1020,6 +1020,7 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
     video.start()
 
     server_err = None
+    server_exit_reason = None
     try:
         max_total_s = play_seconds + max(0, init_seconds)
         hard_deadline = start_t + max_total_s
@@ -1040,7 +1041,12 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
                     pass
                 except Exception as err:
                     server_err = str(err)
+                    server_exit_reason = "failed_before_probe_deadline"
                     print(f"VICTORY_SERVER_STOPPED: {err}", flush=True)
+                    break
+                else:
+                    server_exit_reason = "completed_before_probe_deadline"
+                    print("VICTORY_SERVER_STOPPED: completed before probe deadline", flush=True)
                     break
             now = time.monotonic()
             dt = max(0.0, now - last_loop_t)
@@ -1147,6 +1153,7 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
         "reconnects": video.reconnects + control.reconnects,
         "saved_frames": state["saved_files"],
         "server_error": server_err,
+        "server_exit_reason": server_exit_reason,
     }
     (out_dir / "victory-check.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
     print("VICTORY_CHECK=" + json.dumps(res), flush=True)
