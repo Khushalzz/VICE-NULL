@@ -1395,7 +1395,11 @@ def run_stream_server(
                 + sorted((RUNTIME / "larp_bin/logs").glob("*.log"))
             ):
                 text = extra_log.read_text(encoding="utf-8", errors="replace")
-                log_bundle[f"larp_{extra_log.name}"] = text
+                name = f"larp_{extra_log.name}"
+                # The saved game-state log and the runtime can both write play.log.
+                if name in log_bundle:
+                    name = f"larp-runtime_{extra_log.name}"
+                log_bundle[name] = text
                 print(f"=== LARP LOG TAIL ({extra_log.name}) ===\n" + text[-12000:], flush=True)
             for crash_file in (
                 sorted(GAME_STATE.glob("data/*/crashes.log"))
