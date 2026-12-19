@@ -253,19 +253,19 @@ class AudioPlayerThread(threading.Thread):
 
         while not self.stop_event.is_set():
             try:
-                conn = connect_tls(self.host, self.port, self.token, timeout=5.0)
-                conn.settimeout(5.0)
-                while not self.stop_event.is_set():
-                    _, _, _, _, seq, ts_us, pcm = read_packet(conn, expected_magic=MAGIC_AUDIO)
-                    self.packets_received += 1
-                    arr = np.frombuffer(pcm, dtype=np.int16)
-                    if arr.size:
-                        rms = float(np.sqrt(np.mean(arr.astype(np.float32) ** 2)))
-                        if rms > self.peak_rms:
-                            self.peak_rms = rms
-                    if stream is not None:
-                        with self.q_lock:
-                            self.q.append(pcm)
+                with connect_tls(self.host, self.port, self.token, timeout=5.0) as conn:
+                    conn.settimeout(5.0)
+                    while not self.stop_event.is_set():
+                        _, _, _, _, seq, ts_us, pcm = read_packet(conn, expected_magic=MAGIC_AUDIO)
+                        self.packets_received += 1
+                        arr = np.frombuffer(pcm, dtype=np.int16)
+                        if arr.size:
+                            rms = float(np.sqrt(np.mean(arr.astype(np.float32) ** 2)))
+                            if rms > self.peak_rms:
+                                self.peak_rms = rms
+                        if stream is not None:
+                            with self.q_lock:
+                                self.q.append(pcm)
             except (OSError, EOFError, ValueError):
                 time.sleep(0.3)
         if stream is not None:
