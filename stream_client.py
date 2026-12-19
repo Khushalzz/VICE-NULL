@@ -102,10 +102,17 @@ class ControlClient:
         motion = ("mouse_move", "mouse_relative")
         with self.send_lock:
             if self.send_q and kind in motion and self.send_q[-1].get("type") == kind:
-                previous = self.send_q.pop()
                 if kind == "mouse_relative":
-                    payload = {**payload, "dx": previous["dx"] + payload["dx"],
-                               "dy": previous["dy"] + payload["dy"]}
+                    previous = self.send_q[-1]
+                    dx = previous["dx"] + payload["dx"]
+                    dy = previous["dy"] + payload["dy"]
+                    # Preserve separate events when the server would clip a combined move.
+                    if (all(-4000 <= x <= 4000 for x in (previous["dx"], payload["dx"], dx))
+                            and all(-2500 <= y <= 2500 for y in (previous["dy"], payload["dy"], dy))):
+                        self.send_q.pop()
+                        payload = {**payload, "dx": dx, "dy": dy}
+                else:
+                    self.send_q.pop()
             if len(self.send_q) >= 64:
                 if kind in motion:
                     return
