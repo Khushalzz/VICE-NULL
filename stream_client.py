@@ -1032,6 +1032,7 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
         last_enter_t = 0.0
         ctrl_tested = False
         cam_sweep_diff = None
+        cam_sweep_status = "not_attempted"
         while time.monotonic() < min(deadline, hard_deadline):
             if server_call is not None:
                 try:
@@ -1097,6 +1098,7 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
                 ctrl_tested = True
                 with lock:
                     ctrl_before = state["rgb"].copy() if state["rgb"] is not None else None
+                    ctrl_before_count = state["count"]
                     if ctrl_before is not None:
                         state["pending_input_rgb"] = ctrl_before.copy()
                         state["pending_input_t"] = time.monotonic()
@@ -1114,11 +1116,18 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
                 time.sleep(0.8)
                 with lock:
                     ctrl_after = state["rgb"].copy() if state["rgb"] is not None else None
-                if ctrl_after is not None:
+                    ctrl_after_count = state["count"]
+                if ctrl_before is None:
+                    cam_sweep_status = "no_baseline"
+                elif ctrl_after is None or ctrl_after_count <= ctrl_before_count:
+                    cam_sweep_status = "no_fresh_frame"
+                elif ctrl_after.shape != ctrl_before.shape:
+                    cam_sweep_status = "frame_size_changed"
+                else:
                     save_frame("91_after_ctrl", ctrl_after, float(ctrl_after.mean()))
-                    if ctrl_before is not None:
-                        cam_sweep_diff = round(float(np.abs(ctrl_after.astype(np.int16) - ctrl_before).mean()), 2)
-                        print(f"VICTORY_CTRL_PROBE diff={cam_sweep_diff}", flush=True)
+                    cam_sweep_diff = round(float(np.abs(ctrl_after.astype(np.int16) - ctrl_before).mean()), 2)
+                    cam_sweep_status = "measured"
+                    print(f"VICTORY_CTRL_PROBE diff={cam_sweep_diff}", flush=True)
             time.sleep(0.5)
 
         with lock:
@@ -1142,6 +1151,7 @@ def run_victory_check(video_addr, audio_addr, control_addr, token: str, out_dir:
         "rtt_ms": round(control.rtt_ms, 2),
         "input_to_display_ms": state["input_latencies_ms"],
         "camera_sweep_diff": cam_sweep_diff,
+        "camera_sweep_status": cam_sweep_status,
         "audio_packets": audio.packets_received,
         "audio_peak_rms": round(audio.peak_rms, 1),
         "reconnects": video.reconnects + control.reconnects,
