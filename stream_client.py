@@ -267,6 +267,9 @@ class AudioPlayerThread(threading.Thread):
                         with self.q_lock:
                             self.q.append(pcm)
             except (OSError, EOFError, ValueError):
+                with self.q_lock:
+                    self.q.clear()
+                    self.buffer_ms = 0.0
                 time.sleep(0.3)
         if stream is not None:
             stream.stop()
