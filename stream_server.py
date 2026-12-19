@@ -1296,10 +1296,10 @@ def run_stream_server(
         with modal.forward(9100) as v_tun, modal.forward(9101) as a_tun, modal.forward(9102) as i_tun:
             endpoints.put((v_tun.tls_socket, a_tun.tls_socket, i_tun.tls_socket, runtime))
             print(f"STREAM_READY app={app_kind} transport={transport} {width}x{height}@{fps} duration={duration_seconds}s", flush=True)
-            t_end = time.time() + duration_seconds
+            t_end = time.monotonic() + duration_seconds
             next_metric = 0.0
             previous = None
-            while time.time() < t_end:
+            while time.monotonic() < t_end:
                 try:
                     cmd_msg = endpoints.get(timeout=0, partition="cmd")
                     if cmd_msg and cmd_msg.get("stop"):
