@@ -142,6 +142,12 @@ class AnnexBFrameAssembler:
         self.buf.extend(data)
         scs = _find_start_codes(self.buf)
         if len(scs) < 2:
+            if scs and self.has_slice:
+                pos, size = scs[0]
+                header = pos + size
+                # An AUD header ends the prior AU even if its payload is incomplete.
+                if header < len(self.buf) and (self.buf[header] & 0x1F) == 9:
+                    out.append(self._build_au())
             return out
 
         # Every NAL between scs[k] and scs[k+1] is guaranteed complete
