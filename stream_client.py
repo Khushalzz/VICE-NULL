@@ -297,6 +297,7 @@ class VideoDecoderThread(threading.Thread):
         self.latest_size = (0, 0)
         self.frame_lock = threading.Lock()
         self.frame_seq = 0
+        self.last_published_at: float | None = None
         self._last_arrival: float | None = None
         self._fps_win: deque[float] = deque(maxlen=60)
         self._bytes_win: deque[tuple[float, int]] = deque(maxlen=60)
@@ -327,6 +328,7 @@ class VideoDecoderThread(threading.Thread):
                 self.latest_server_ts_us = server_ts_us
             self.frames_decoded += 1
             self.frame_seq += 1
+            self.last_published_at = time.monotonic()
         if self.on_frame:
             self.on_frame(rgb, self.frames_decoded, now)
 
@@ -782,10 +784,18 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
         threading.Thread(target=watch_server, daemon=True).start()
     app.exec()
     if evidence_dir is not None:
-        save_capture("final")
+        with video.frame_lock:
+            end_at = time.monotonic()
+            decoded_frames = video.frames_decoded
+            last_published_at = video.last_published_at
+        elapsed = end_at - evidence_start
         stats = {
-            "elapsed_s": round(time.monotonic() - evidence_start, 3),
-            "decoded_frames": video.frames_decoded,
+            "elapsed_s": round(elapsed, 3),
+            "decoded_frames": decoded_frames,
+            "decode_fps_full_window": round(decoded_frames / elapsed, 2) if elapsed > 0 else 0.0,
+            "terminal_decoded_frame_age_ms": (
+                round((end_at - last_published_at) * 1000.0, 2) if last_published_at is not None else None
+            ),
             "decoder": video.codec_name,
             "last_decode_fps": round(video.fps, 2),
             "last_video_mbps": round(video.bitrate_mbps, 2),
@@ -800,6 +810,7 @@ def run_play(video_addr, audio_addr, control_addr, *, token: str, transport: str
             "remote_exit": remote_exit,
             "captures": captures,
         }
+        save_capture("final")
         (evidence_dir / "play-session.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
 
 
