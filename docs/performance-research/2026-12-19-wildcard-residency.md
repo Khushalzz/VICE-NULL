@@ -1,0 +1,7 @@
+# Wildcard :40 — reject async-residency API substitution on upstream vkd3d-proton 3.2
+
+[Microsoft's API contract](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device3-enqueuemakeresident) describes `EnqueueMakeResident` as an asynchronous alternative to `MakeResident`, signaling a fence after residency work. [Pinned Mandy's host module](https://gitlab.com/FermataRest/mandy/-/blob/60f7dcd904cfc5874a1da62c4297a14e62bca74a/d3d12/crates/leonida-gpu/src/host.rs) has an optional `resident` path that calls `MakeResident` and records count, elapsed time and worst call. That makes API substitution superficially appealing.
+
+**Negative result:** [Upstream vkd3d-proton v3.2's implementation](https://github.com/HansKristian-Work/vkd3d-proton/blob/v3.2/libs/vkd3d/device.c) of `d3d12_device_EnqueueMakeResident` calls `d3d12_device_MakeResident` inline, then signals the fence immediately. The API's presence does not demonstrate extra overlap on this backend. Do not add a fence or change residency rules just to switch APIs.
+
+Match the exact staged vkd3d commit and effective residency settings. If the staged implementation matches, close this candidate. If it differs or the run is native D3D12, revisit only when real residency calls delay the next eligible submit while the GPU is idle. Use existing counters as the screening measure, then trace actual object lifetime, availability and first use. Do not remove correctness guards or attribute a startup-only effect to steady frame time. No measurements or runtime changes.
