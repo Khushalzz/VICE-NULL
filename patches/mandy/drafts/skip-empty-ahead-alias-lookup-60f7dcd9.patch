@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mandy baseline 60f7dcd904cfc5874a1da62c4297a14e62bca74a; try git apply --check in that checkout.
+diff --git a/d3d12/crates/leonida-gpu/src/host.rs b/d3d12/crates/leonida-gpu/src/host.rs
+--- a/d3d12/crates/leonida-gpu/src/host.rs
++++ b/d3d12/crates/leonida-gpu/src/host.rs
+@@ -11691,6 +11691,9 @@
+         self.flush();
+         self.textures.clear();
+-        self.forget_ahead(written_places(at, len).as_deref());
++        // Check after flushing, before taking the alias table lock.
++        if !self.ahead.is_empty() {
++            self.forget_ahead(written_places(at, len).as_deref());
++        }
+     }
+     /// The copies refreshed ahead whose range touches `places` (in order,
+     /// joined) are not any more; all of them if `places` is `None`.
