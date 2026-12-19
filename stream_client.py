@@ -827,12 +827,6 @@ def run_verify(video_addr, audio_addr, control_addr, token: str, out_dir: Path, 
             Image.fromarray(rgb).save(p)
             state["evidence"][label] = {"frame": count, "values": vals}
 
-        if state["awaiting"]:
-            sent, before_bg = state["awaiting"]
-            if np.abs(bg.astype(np.int16) - before_bg).mean() > 25:
-                state["latencies"].append(round((now - sent) * 1000.0, 1))
-                state["awaiting"] = None
-
         ph = state["phase"]
         if ph == "baseline" and count >= 20 and held_w < 50:
             save("baseline", [held_w])
@@ -852,6 +846,12 @@ def run_verify(video_addr, audio_addr, control_addr, token: str, out_dir: Path, 
             control.send({"type": "key_press", "key": "g"})
             state["phase"] = "green"
         elif ph == "green" and bg[1] > max(bg[0], bg[2]) * 1.5:
+            awaiting = state["awaiting"]
+            state["awaiting"] = None
+            if awaiting is not None:
+                sent, before_bg = awaiting
+                if not (before_bg[1] > max(before_bg[0], before_bg[2]) * 1.5):
+                    state["latencies"].append(round((now - sent) * 1000.0, 1))
             save("green", bg.tolist())
             control.send({"type": "key_down", "key": "w"})
             control.send({"type": "key_down", "key": "d"})
